@@ -1,0 +1,22 @@
+// Global test setup – safety guard for test DB isolation
+import { env } from '../config/env';
+import { prisma } from '../lib/prisma';
+
+// Ensure we are running against the designated test database
+if (env.NODE_ENV !== 'test') {
+  console.error('❌ Tests must be run with NODE_ENV=test');
+  process.exit(1);
+}
+
+if (!env.DATABASE_URL.includes('jimma_accommodation_test_db')) {
+  console.error('❌ DATABASE_URL does not point to the test database. Aborting tests to protect data.');
+  process.exit(1);
+}
+
+// Optional: verify connection is successful before any test runs
+prisma
+  .$queryRaw`SELECT 1`
+  .catch((err) => {
+    console.error('❌ Unable to connect to test database:', err);
+    process.exit(1);
+  });

@@ -1,10 +1,27 @@
 @import "tailwindcss";
 
+/* Brand color tokens */
+@theme {
+  --color-warm-cream: #FAF6F0;
+  --color-deep-espresso: #2C1A12;
+  --color-forest-green: #1E4D3B;
+  --color-coffee-red: #A8201A;
+}
+
+/* Root variables */
 :root {
   --background: #ffffff;
   --foreground: #171717;
 }
 
+/* Utility classes */
+.bg-warm-cream { background-color: var(--color-warm-cream); }
+.text-deep-espresso { color: var(--color-deep-espresso); }
+.bg-forest-green { background-color: var(--color-forest-green); }
+.text-coffee-red { color: var(--color-coffee-red); }
+.border-forest-green { border-color: var(--color-forest-green); }
+
+/* Inline theme for Tailwind v4 */
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -12,6 +29,7 @@
   --font-mono: var(--font-geist-mono);
 }
 
+/* Dark mode */
 @media (prefers-color-scheme: dark) {
   :root {
     --background: #0a0a0a;
@@ -19,6 +37,7 @@
   }
 }
 
+/* Global body styles */
 body {
   background: var(--background);
   color: var(--foreground);

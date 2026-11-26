@@ -27,3 +27,54 @@ yarn-error.log*
 Thumbs.db
 .vscode/
 .idea/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+.password*
+*secret*
+*.pem
+*.key
+
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Build outputs
+dist/
+build/
+.next/
+out/
+
+# Logs
+*.log
+npm-debug.log*
+
+# Database backups
+*.sql
+*.sql.gz
+*.dump
+*.bak
+*.backup
+
+# Uploads and runtime files
+uploads/
+storage/
+backend/uploads/
+backend/storage/
+
+# Local test artifacts
+coverage/
+test-results/
+playwright-report/
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.dbneither a built-in type*

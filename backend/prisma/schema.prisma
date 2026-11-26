@@ -1,6 +1,8 @@
 // =============================================================================
 // Jimma Accommodation Reservation Platform
 // Prisma Schema — Prisma 6.19.3 / MySQL 8.0.46
+// Revised Business Model: Hotel Manager Accounts, Fixed 100 ETB Platform Fee,
+// No Commission Rules, No Automated Refunds
 // =============================================================================
 
 generator client {
@@ -8,18 +10,24 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
-  url      = env("DATABASE_URL")
+  provider          = "mysql"
+  url               = env("DATABASE_URL")
+  shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
 }
 
 // =============================================================================
 // ENUMS
 // =============================================================================
 
+/// Platform user roles.
+/// SUPER_ADMIN  — full platform access, registers hotels, monitors all data.
+/// HOTEL_MANAGER — manages a single hotel's rooms, reservations, payments.
+/// HOTEL_STAFF  — restricted access within one hotel, permissions set by manager.
+/// GUEST        — public user who makes reservations (account optional).
 enum UserRole {
   SUPER_ADMIN
-  OPERATIONS_STAFF
-  FINANCE_STAFF
+  HOTEL_MANAGER
+  HOTEL_STAFF
   GUEST
 }
 
@@ -58,17 +66,49 @@ enum AllocationMode {
   BED
 }
 
+/// Reservation source channel.
+/// ONLINE   — created by guest via the public website.
+/// WALK_IN  — entered by hotel staff for a walk-in visitor.
+/// PHONE    — entered by hotel staff for a phone/remote inquiry.
 enum BookingType {
   ONLINE
   WALK_IN
+  PHONE
 }
 
+/// Hotel staff permission codes assignable by a hotel manager.
+/// VIEW_PAYMENTS: Read payment details, proof receipts, and payment history.
+/// MANAGE_PAYMENTS: Verify or reject submitted guest payments.
+enum StaffPermission {
+  RECORD_RESERVATION
+  UPDATE_AVAILABILITY
+  VIEW_RESERVATIONS
+  MANAGE_CHECKIN
+  VIEW_PAYMENTS
+  MANAGE_PAYMENTS
+}
+
+/// Reservation lifecycle.
+/// Payment verification is performed by the hotel manager or authorized staff.
+/// No automated refund workflow exists in this release.
 enum ReservationStatus {
-  PENDING
+  /// Online booking: temporary hold active until expiresAt.
+  PENDING_PAYMENT
+  /// Guest submitted payment reference; awaiting hotel verification.
+  PENDING_VERIFICATION
+  /// Hotel verified payment; booking confirmed.
   CONFIRMED
-  CHECKED_IN
-  CHECKED_OUT
+  /// Payment or booking rejected by hotel. Inventory released immediately.
+  REJECTED
+  /// Temporary hold expired without payment submission.
+  EXPIRED
+  /// Reservation cancelled. Inventory released immediately.
   CANCELLED
+  /// Guest checked into room.
+  CHECKED_IN
+  /// Guest checked out.
+  CHECKED_OUT
+  /// Guest did not arrive.
   NO_SHOW
 }
 
@@ -80,12 +120,18 @@ enum PaymentMethod {
   OTHER
 }
 
+/// Payment verification status.
+/// REFUNDED status removed — payment disputes handled manually outside the system.
 enum PaymentStatus {
   PENDING
   SUBMITTED
   VERIFIED
   REJECTED
-  REFUNDED
+}
+
+enum PaymentDecision {
+  VERIFIED
+  REJECTED
 }
 
 enum PaymentAttemptResult {
@@ -94,35 +140,11 @@ enum PaymentAttemptResult {
   REJECTED
 }
 
-enum RefundStatus {
+/// Platform fee settlement status for hotel-to-platform payments.
+enum FeeSettlementStatus {
   PENDING
-  PROCESSING
-  COMPLETED
-  FAILED
-}
-
-enum CommissionRateType {
-  PERCENTAGE
-  FLAT
-}
-
-enum CommissionBookingScope {
-  ONLINE
-  WALK_IN
-  ALL
-}
-
-enum LedgerStatus {
-  ACCRUED
-  SETTLED
-  REVERSED
-}
-
-enum SettlementStatus {
-  DRAFT
-  SENT
   PAID
-  DISPUTED
+  WAIVED
 }
 
 enum NotificationChannel {
@@ -148,9 +170,11 @@ enum IdDocumentType {
 // USERS & SECURITY
 // =============================================================================
 
-/// Platform user accounts. Guests who book without registering receive
-/// role = GUEST. Staff are OPERATIONS_STAFF or FINANCE_STAFF. Full admin is
-/// SUPER_ADMIN. No hotel-side user accounts exist in this release.
+/// Platform user accounts.
+/// SUPER_ADMIN: platform-wide access only.
+/// HOTEL_MANAGER: linked to one hotel via HotelUser; full hotel-level access.
+/// HOTEL_STAFF: linked to one hotel via HotelUser; restricted by StaffPermission.
+/// GUEST: public guest; may or may not have a registered account.
 model User {
   id              Int       @id @default(autoincrement()) @db.UnsignedInt
   uuid            String    @unique @default(uuid()) @db.Char(36)
@@ -167,15 +191,21 @@ model User {
   updatedAt       DateTime  @updatedAt
   deletedAt       DateTime?
 
-  reservations          Reservation[]         @relation("GuestReservations")
-  walkInReservations    Reservation[]         @relation("StaffCreatedReservations")
-  verifiedPayments      Payment[]             @relation("PaymentVerifier")
-  processedRefunds      Refund[]              @relation("RefundProcessor")
-  uploadedHotelImages   HotelImage[]          @relation("HotelImageUploader")
-  uploadedRoomImages    RoomImage[]           @relation("RoomImageUploader")
-  settlementsHandled    CommissionSettlement[] @relation("SettlementHandler")
+  /// Hotel association (hotel managers and hotel staff only).
+  hotelUser             HotelUser?
+  reservations          Reservation[]   @relation("GuestReservations")
+  walkInReservations    Reservation[]   @relation("StaffCreatedReservations")
+  confirmedReservations Reservation[]   @relation("ReservationConfirmer")
+  rejectedReservations  Reservation[]   @relation("ReservationRejecter")
+  checkedInReservations Reservation[]   @relation("ReservationCheckInUser")
+  checkedOutReservations Reservation[]  @relation("ReservationCheckOutUser")
+  verifiedPayments      Payment[]       @relation("PaymentVerifier")
+  paymentDecisions      PaymentDecisionEvent[] @relation("PaymentDecisionActor")
+  uploadedHotelImages   HotelImage[]    @relation("HotelImageUploader")
+  uploadedRoomImages    RoomImage[]     @relation("RoomImageUploader")
   notifications         Notification[]
   auditLogs             AuditLog[]
+  refreshTokens         RefreshToken[]
 
   @@index([email])
   @@index([phone])
@@ -184,40 +214,76 @@ model User {
   @@map("users")
 }
 
+/// Refresh token storage for secure rotation and revocation
+model RefreshToken {
+  id          Int       @id @default(autoincrement()) @db.UnsignedInt
+  tokenHash   String    @unique @db.VarChar(255)
+  userId      Int       @db.UnsignedInt
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  lastUsedAt  DateTime?
+
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
+}
+
+/// Links a hotel manager or hotel staff user to a specific hotel,
+/// enforcing hotel-level data isolation. A user may only be linked to one hotel.
+/// Hotel managers have full hotel access; staff have permissions set by manager.
+model HotelUser {
+  id          Int               @id @default(autoincrement()) @db.UnsignedInt
+  userId      Int               @unique @db.UnsignedInt
+  hotelId     Int               @db.UnsignedInt
+  /// Serialized array of StaffPermission values (JSON). NULL = full manager access.
+  permissions Json?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  hotel       Hotel             @relation(fields: [hotelId], references: [id], onDelete: Restrict)
+
+  @@index([hotelId])
+  @@map("hotel_users")
+}
+
 // =============================================================================
 // HOTELS
 // =============================================================================
 
-/// A hotel property registered on the platform. No hotel login exists. Hotel
-/// data is managed exclusively by platform staff (OPERATIONS_STAFF or higher).
+/// A hotel property registered and approved by the Super Admin.
+/// Hotel managers and staff access only this hotel's data.
 model Hotel {
-  id            Int       @id @default(autoincrement()) @db.UnsignedInt
-  uuid          String    @unique @default(uuid()) @db.Char(36)
-  /// Canonical name used in code and fallback display (English).
-  name          String    @db.VarChar(255)
-  slug          String    @unique @db.VarChar(255)
-  city          String    @db.VarChar(100)
-  subCity       String?   @db.VarChar(100)
-  woreda        String?   @db.VarChar(100)
-  latitude      Decimal?  @db.Decimal(10, 8)
-  longitude     Decimal?  @db.Decimal(11, 8)
-  starRating    Int?      @db.TinyInt
-  contactPhone  String?   @db.VarChar(32)
-  contactEmail  String?   @db.VarChar(191)
-  isActive      Boolean   @default(true)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  deletedAt     DateTime?
+  id           Int       @id @default(autoincrement()) @db.UnsignedInt
+  uuid         String    @unique @default(uuid()) @db.Char(36)
+  /// Canonical English name used as the system fallback.
+  name         String    @db.VarChar(255)
+  slug         String    @unique @db.VarChar(255)
+  city         String    @db.VarChar(100)
+  subCity      String?   @db.VarChar(100)
+  woreda       String?   @db.VarChar(100)
+  latitude     Decimal?  @db.Decimal(10, 8)
+  longitude    Decimal?  @db.Decimal(11, 8)
+  starRating   Int?      @db.TinyInt
+  contactPhone String?   @db.VarChar(32)
+  contactEmail String?   @db.VarChar(191)
+  isActive     Boolean   @default(true)
+  isApproved   Boolean   @default(false)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  deletedAt    DateTime?
 
-  translations       HotelTranslation[]
-  images             HotelImage[]
-  paymentAccounts    HotelPaymentAccount[]
-  rooms              Room[]
-  commissionRules    CommissionRule[]
-  ledgerEntries      CommissionLedger[]
-  settlements        CommissionSettlement[]
-  reservations       Reservation[]
-  maintenanceBlocks  MaintenanceBlock[]
+  translations      HotelTranslation[]
+  images            HotelImage[]
+  paymentAccounts   HotelPaymentAccount[]
+  rooms             Room[]
+  reservations      Reservation[]
+  maintenanceBlocks MaintenanceBlock[]
+  hotelUsers        HotelUser[]
+  platformFees      PlatformFeeRecord[]
 
   @@index([slug])
   @@index([city])
@@ -226,39 +292,32 @@ model Hotel {
   @@map("hotels")
 }
 
-/// Multilingual content for a hotel. Locale-scoped name, description,
-/// address text and amenities. Currently supports English (en), Amharic (am),
+/// Multilingual content for a hotel. Supports English (en), Amharic (am),
 /// and Afaan Oromoo (or).
 model HotelTranslation {
-  id            Int     @id @default(autoincrement()) @db.UnsignedInt
-  hotelId       Int     @db.UnsignedInt
-  locale        Locale
-  name          String  @db.VarChar(255)
-  description   String? @db.Text
-  addressText   String? @db.VarChar(500)
-  /// JSON array of translated amenity strings, e.g. ["Free WiFi","Parking"]
-  amenities     String? @db.Text
+  id          Int     @id @default(autoincrement()) @db.UnsignedInt
+  hotelId     Int     @db.UnsignedInt
+  locale      Locale
+  name        String  @db.VarChar(255)
+  description String? @db.Text
+  addressText String? @db.VarChar(500)
+  amenities   String? @db.Text
 
-  hotel         Hotel   @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  hotel       Hotel   @relation(fields: [hotelId], references: [id], onDelete: Cascade)
 
   @@unique([hotelId, locale])
   @@index([hotelId])
   @@map("hotel_translations")
 }
 
-/// Metadata record for a hotel image. Binary data is stored in object storage
-/// (local filesystem in development, S3-compatible in production). The database
-/// stores only the reference information.
+/// Image metadata for a hotel. Binary data stored in object storage.
 model HotelImage {
   id           Int      @id @default(autoincrement()) @db.UnsignedInt
   hotelId      Int      @db.UnsignedInt
-  /// Storage key / relative path used by the storage backend.
   storageKey   String   @db.VarChar(500)
-  /// Public-facing URL for client consumption.
   url          String   @db.VarChar(1000)
   altText      String?  @db.VarChar(255)
   sortOrder    Int      @default(0) @db.SmallInt
-  /// True when this is the primary display image for the hotel.
   isCover      Boolean  @default(false)
   uploadedById Int?     @db.UnsignedInt
   createdAt    DateTime @default(now())
@@ -271,16 +330,17 @@ model HotelImage {
   @@map("hotel_images")
 }
 
-/// A bank or mobile-money account belonging to a hotel where guests direct
-/// their payments. The platform records and verifies the payment after transfer.
+/// Hotel payment accounts where guests transfer money directly.
+/// Historical snapshot fields on Payment preserve accuracy after account edits.
 model HotelPaymentAccount {
   id            Int                  @id @default(autoincrement()) @db.UnsignedInt
   hotelId       Int                  @db.UnsignedInt
   provider      HotelPaymentProvider
   accountName   String               @db.VarChar(255)
   accountNumber String               @db.VarChar(100)
-  /// Required for BANK_TRANSFER provider.
+  /// Required when provider = BANK_TRANSFER.
   bankName      String?              @db.VarChar(100)
+  /// Deactivated accounts are retained for historical reference.
   isActive      Boolean              @default(true)
   createdAt     DateTime             @default(now())
   updatedAt     DateTime             @updatedAt
@@ -297,47 +357,61 @@ model HotelPaymentAccount {
 // ROOMS, BEDS & INVENTORY
 // =============================================================================
 
-/// A bookable room within a hotel. Supports both entire-room booking and,
-/// when allowBedBooking is true, individual bed booking.
+/// A bookable room within a hotel.
 model Room {
-  id              Int      @id @default(autoincrement()) @db.UnsignedInt
-  uuid            String   @unique @default(uuid()) @db.Char(36)
-  hotelId         Int      @db.UnsignedInt
-  roomNumber      String?  @db.VarChar(20)
-  roomType        RoomType
-  floor           Int?     @db.SmallInt
-  maxOccupancy    Int      @default(2) @db.TinyInt
-  /// The nightly rate when the entire room is booked as a unit.
-  basePricePerNight Decimal @db.Decimal(12, 2)
+  id                Int       @id @default(autoincrement()) @db.UnsignedInt
+  uuid              String    @unique @default(uuid()) @db.Char(36)
+  hotelId           Int       @db.UnsignedInt
+  roomNumber        String?   @db.VarChar(20)
+  roomType          RoomType
+  floor             Int?      @db.SmallInt
+  maxOccupancy      Int       @default(2) @db.TinyInt
+  /// Nightly rate when the entire room is booked as a unit.
+  basePricePerNight Decimal   @db.Decimal(12, 2)
   /// When true, individual beds in this room can be reserved separately.
-  allowBedBooking Boolean  @default(false)
-  isActive        Boolean  @default(true)
-  /// JSON map of locale → description string.
-  descriptionJson String?  @db.Text
-  /// JSON array of amenity identifiers.
-  amenitiesJson   String?  @db.Text
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  deletedAt       DateTime?
+  allowBedBooking   Boolean   @default(false)
+  isActive          Boolean   @default(true)
+  /// JSON array of locale-independent amenity identifiers, e.g. ["wifi","ac"].
+  amenitiesJson     String?   @db.Text
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
 
-  hotel             Hotel                 @relation(fields: [hotelId], references: [id], onDelete: Restrict)
+  hotel             Hotel                   @relation(fields: [hotelId], references: [id], onDelete: Restrict)
+  translations      RoomTranslation[]
   images            RoomImage[]
   beds              Bed[]
   allocations       ReservationAllocation[]
   maintenanceBlocks MaintenanceBlock[]
 
+  /// Composite unique key enables MaintenanceBlock composite FK [roomId, hotelId].
+  @@unique([id, hotelId])
   @@index([hotelId])
   @@index([hotelId, isActive])
   @@index([deletedAt])
   @@map("rooms")
 }
 
-/// An individual bed within a room. Only meaningful when the parent Room has
-/// allowBedBooking = true. Each bed has its own nightly price.
+/// Locale-specific name and description for a room.
+model RoomTranslation {
+  id          Int     @id @default(autoincrement()) @db.UnsignedInt
+  roomId      Int     @db.UnsignedInt
+  locale      Locale
+  name        String  @db.VarChar(255)
+  description String? @db.Text
+
+  room        Room    @relation(fields: [roomId], references: [id], onDelete: Cascade)
+
+  @@unique([roomId, locale])
+  @@index([roomId])
+  @@map("room_translations")
+}
+
+/// An individual bed within a room (applicable when Room.allowBedBooking = true).
 model Bed {
   id            Int      @id @default(autoincrement()) @db.UnsignedInt
   roomId        Int      @db.UnsignedInt
-  /// Human-readable label, e.g. "Bed A", "Top Bunk".
+  /// Label unique within the room, e.g. "Bed A", "Top Bunk".
   label         String   @db.VarChar(50)
   bedType       BedType
   pricePerNight Decimal  @db.Decimal(10, 2)
@@ -345,15 +419,17 @@ model Bed {
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 
-  room          Room                  @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  room          Room                    @relation(fields: [roomId], references: [id], onDelete: Restrict)
   allocations   ReservationAllocation[]
 
+  /// Composite unique key enables allocation composite FK [bedId, roomId].
+  @@unique([id, roomId])
   @@unique([roomId, label])
   @@index([roomId])
   @@map("beds")
 }
 
-/// Metadata record for a room image. Binary data lives in object storage.
+/// Image metadata for a room.
 model RoomImage {
   id           Int      @id @default(autoincrement()) @db.UnsignedInt
   roomId       Int      @db.UnsignedInt
@@ -372,22 +448,21 @@ model RoomImage {
   @@map("room_images")
 }
 
-/// Planned maintenance or closure window for a room, blocking inventory without
-/// a reservation record. Prevents allocation during the blocked period.
+/// Planned maintenance or hotel-use block for a room.
+/// Composite FK [roomId, hotelId] guarantees room belongs to stated hotel.
+/// Date semantics: startDate INCLUSIVE, endDate EXCLUSIVE.
 model MaintenanceBlock {
-  id          Int      @id @default(autoincrement()) @db.UnsignedInt
-  hotelId     Int      @db.UnsignedInt
-  roomId      Int      @db.UnsignedInt
-  /// Inclusive start date of the block (same semantics as check-in).
-  startDate   DateTime @db.Date
-  /// Exclusive end date of the block (same semantics as check-out).
-  endDate     DateTime @db.Date
-  reason      String?  @db.VarChar(500)
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id        Int      @id @default(autoincrement()) @db.UnsignedInt
+  hotelId   Int      @db.UnsignedInt
+  roomId    Int      @db.UnsignedInt
+  startDate DateTime @db.Date
+  endDate   DateTime @db.Date
+  reason    String?  @db.VarChar(500)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
 
-  hotel       Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
-  room        Room     @relation(fields: [roomId], references: [id], onDelete: Cascade)
+  hotel     Hotel    @relation(fields: [hotelId], references: [id], onDelete: Cascade)
+  room      Room     @relation(fields: [roomId, hotelId], references: [id, hotelId], onDelete: Cascade)
 
   @@index([roomId, startDate, endDate])
   @@index([hotelId])
@@ -398,121 +473,195 @@ model MaintenanceBlock {
 // RESERVATIONS
 // =============================================================================
 
-/// A booking for one or more room nights. Supports both walk-in and online
-/// bookings. Guest accounts are optional — walk-in reservations created by
-/// staff may have no linked User.
+/// A booking for one or more room nights.
+/// Supports ONLINE (guest self-service), WALK_IN, and PHONE (staff-entered) channels.
+/// All channels share the same inventory validation and locking engine.
+///
+/// FINANCIAL SNAPSHOT
+///   accommodationSubtotal — sum of ReservationAllocation.lineTotal at booking time.
+///   platformFeeAmount     — fixed 100 ETB, snapshotted at reservation creation.
+///   totalAmount           — accommodationSubtotal + platformFeeAmount.
+///   The platform fee does not change with nights, rooms, or bed logic.
+///
+/// WALK-IN / PHONE RESERVATIONS
+///   Walk-in and phone reservations entered by hotel staff are confirmed immediately
+///   (no online payment hold needed). status defaults to CONFIRMED for WALK_IN/PHONE.
+///   createdById records the responsible staff member.
 model Reservation {
-  id                  Int               @id @default(autoincrement()) @db.UnsignedInt
-  uuid                String            @unique @default(uuid()) @db.Char(36)
-  hotelId             Int               @db.UnsignedInt
-  /// Null for walk-in reservations created by staff with no guest account.
-  userId              Int?              @db.UnsignedInt
-  /// Human-readable reference, e.g. JIMM-00001. Generated by application layer.
-  bookingRef          String            @unique @db.VarChar(20)
-  bookingType         BookingType
-  /// Check-in date, inclusive.
-  checkInDate         DateTime          @db.Date
-  /// Check-out date, exclusive.
-  checkOutDate        DateTime          @db.Date
-  nights              Int               @db.TinyInt
-  adultCount          Int               @default(1) @db.TinyInt
-  childCount          Int               @default(0) @db.TinyInt
-  status              ReservationStatus @default(PENDING)
-  /// Sum of all ReservationAllocation.lineTotal values.
-  totalAmount         Decimal           @db.Decimal(14, 2)
-  currency            String            @default("ETB") @db.Char(3)
-  specialRequests     String?           @db.Text
-  cancellationReason  String?           @db.VarChar(500)
-  cancelledAt         DateTime?
-  /// Staff member who created a walk-in booking, or null for self-service online.
-  createdById         Int?              @db.UnsignedInt
-  createdAt           DateTime          @default(now())
-  updatedAt           DateTime          @updatedAt
+  id                     Int               @id @default(autoincrement()) @db.UnsignedInt
+  uuid                   String            @unique @default(uuid()) @db.Char(36)
+  hotelId                Int               @db.UnsignedInt
+  /// Null for walk-in/phone reservations with no guest account.
+  userId                 Int?              @db.UnsignedInt
+  /// Public booking reference. Format: JIMM-{8 random uppercase alphanumerics}.
+  /// Generated securely server-side. Never derived from sequential IDs.
+  bookingRef             String            @unique @db.VarChar(20)
+  bookingType            BookingType
+  /// Check-in date, INCLUSIVE.
+  checkInDate            DateTime          @db.Date
+  /// Check-out date, EXCLUSIVE.
+  checkOutDate           DateTime          @db.Date
+  nights                 Int               @db.TinyInt
+  adultCount             Int               @default(1) @db.TinyInt
+  childCount             Int               @default(0) @db.TinyInt
+  status                 ReservationStatus @default(PENDING_PAYMENT)
 
-  hotel               Hotel                 @relation(fields: [hotelId], references: [id], onDelete: Restrict)
-  user                User?                 @relation("GuestReservations", fields: [userId], references: [id], onDelete: SetNull)
-  createdBy           User?                 @relation("StaffCreatedReservations", fields: [createdById], references: [id], onDelete: SetNull)
-  guests              ReservationGuest[]
-  allocations         ReservationAllocation[]
-  payments            Payment[]
-  ledgerEntries       CommissionLedger[]
-  notifications       Notification[]
+  /// Financial snapshot — all in ETB, captured at reservation creation.
+  /// accommodationSubtotal = sum of allocation lineTotals.
+  accommodationSubtotal  Decimal           @db.Decimal(14, 2)
+  /// Fixed platform fee per reservation: exactly 100 ETB for ONLINE, 0 ETB for WALK_IN and PHONE.
+  /// Not multiplied by nights, rooms, or beds. Snapshotted at creation time.
+  platformFeeAmount      Decimal           @default(0.00) @db.Decimal(14, 2)
+  /// Total paid by guest = accommodationSubtotal + platformFeeAmount.
+  totalAmount            Decimal           @db.Decimal(14, 2)
+  currency               String            @default("ETB") @db.Char(3)
+  specialRequests        String?           @db.Text
+
+  /// Expiration for online booking holds (PENDING_PAYMENT).
+  /// Required for PENDING_PAYMENT; enforced by application and CHECK constraint.
+  expiresAt              DateTime?
+
+  /// Lifecycle audit timestamps.
+  paymentSubmittedAt     DateTime?
+  paymentVerifiedAt      DateTime?
+  confirmedAt            DateTime?
+  rejectedAt             DateTime?
+  rejectionReason        String?           @db.VarChar(500)
+  cancelledAt            DateTime?
+  cancellationReason     String?           @db.VarChar(500)
+  checkedInAt            DateTime?
+  checkedInById          Int?              @db.UnsignedInt
+  checkedOutAt           DateTime?
+  checkedOutById         Int?              @db.UnsignedInt
+
+  /// Staff actors for administrative transitions.
+  createdById            Int?              @db.UnsignedInt
+  confirmedById          Int?              @db.UnsignedInt
+  rejectedById           Int?              @db.UnsignedInt
+
+  createdAt              DateTime          @default(now())
+  updatedAt              DateTime          @updatedAt
+
+  hotel                  Hotel                   @relation(fields: [hotelId], references: [id], onDelete: Restrict)
+  user                   User?                   @relation("GuestReservations", fields: [userId], references: [id], onDelete: SetNull)
+  createdBy              User?                   @relation("StaffCreatedReservations", fields: [createdById], references: [id], onDelete: SetNull)
+  confirmedBy            User?                   @relation("ReservationConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
+  rejectedBy             User?                   @relation("ReservationRejecter", fields: [rejectedById], references: [id], onDelete: SetNull)
+  checkedInBy            User?                   @relation("ReservationCheckInUser", fields: [checkedInById], references: [id], onDelete: SetNull)
+  checkedOutBy           User?                   @relation("ReservationCheckOutUser", fields: [checkedOutById], references: [id], onDelete: SetNull)
+  guests                 ReservationGuest[]
+  allocations            ReservationAllocation[]
+  payments               Payment[]
+  notifications          Notification[]
+  platformFeeRecord      PlatformFeeRecord?
 
   @@index([hotelId])
   @@index([userId])
   @@index([bookingRef])
   @@index([status])
+  @@index([status, expiresAt])
   @@index([checkInDate, checkOutDate])
   @@map("reservations")
 }
 
-/// Named guests included in a reservation. The primary guest is the person
-/// who made the booking. Additional guests may be listed for multi-bed or
-/// multi-room allocations.
+/// Named guests included in a reservation.
 model ReservationGuest {
-  id            Int            @id @default(autoincrement()) @db.UnsignedInt
-  reservationId Int            @db.UnsignedInt
-  firstName     String         @db.VarChar(100)
-  lastName      String         @db.VarChar(100)
-  email         String?        @db.VarChar(191)
-  phone         String?        @db.VarChar(32)
-  idType        IdDocumentType?
-  idNumber      String?        @db.VarChar(100)
-  /// True for the guest who made or is primarily responsible for the booking.
-  isPrimary     Boolean        @default(false)
+  id            Int             @id @default(autoincrement()) @db.UnsignedInt
+  reservationId Int             @db.UnsignedInt
+  firstName     String          @db.VarChar(100)
+  lastName      String          @db.VarChar(100)
+  email         String?         @db.VarChar(191)
+  phone         String?         @db.VarChar(32)
+  idType        IdDocumentType? 
+  idNumber      String?         @db.VarChar(100)
+  /// True for the guest primarily responsible for the booking.
+  isPrimary     Boolean         @default(false)
 
-  reservation   Reservation    @relation(fields: [reservationId], references: [id], onDelete: Cascade)
+  reservation   Reservation     @relation(fields: [reservationId], references: [id], onDelete: Cascade)
 
   @@index([reservationId])
   @@map("reservation_guests")
 }
 
-/// A single allocatable unit within a reservation: either an entire room for a
-/// date range, or a single bed for a date range. The allocation table is the
-/// source of truth for inventory: a room or bed is considered occupied if an
-/// active allocation (belonging to a non-cancelled reservation) overlaps any
-/// requested date range.
+/// A single allocatable inventory unit within a reservation.
 ///
-/// CONFLICT DETECTION STRATEGY (enforced by application-layer transactions):
+/// ═══════════════════════════════════════════════════════════════════════════
+/// INVENTORY CONFLICT-PREVENTION (applies to both ONLINE and WALK_IN/PHONE)
+/// ═══════════════════════════════════════════════════════════════════════════
 ///
-///   ENTIRE_ROOM booking:
-///     Conflicts if ANY active allocation (ENTIRE_ROOM or BED) exists for the
-///     same roomId where the date ranges overlap:
-///       allocation.checkInDate < requested.checkOutDate AND
-///       allocation.checkOutDate > requested.checkInDate
+/// 1. CONCURRENCY SERIALIZATION
+///   Every availability check and allocation creation MUST run inside a
+///   transaction with an exclusive row lock on the target Room:
+///     SELECT id FROM rooms WHERE id = :roomId FOR UPDATE;
 ///
-///   BED booking:
-///     Conflicts if:
-///       (a) An active BED allocation for the same bedId overlaps, OR
-///       (b) An active ENTIRE_ROOM allocation for the same roomId overlaps.
+/// 2. ACTIVE INVENTORY BLOCKING
+///   A reservation blocks inventory if:
+///     - status = 'PENDING_PAYMENT' AND expiresAt IS NOT NULL AND expiresAt > NOW()
+///     - status = 'PENDING_VERIFICATION'
+///     - status IN ('CONFIRMED', 'CHECKED_IN')
 ///
-///   Walk-in and online bookings share the same conflict-detection logic.
-///   The application must SELECT … FOR UPDATE on the room row (room-level lock)
-///   within a serialisable transaction before inserting allocations.
+/// 3. NON-BLOCKING STATES (inventory immediately available):
+///   REJECTED, EXPIRED, CANCELLED, CHECKED_OUT, NO_SHOW,
+///   PENDING_PAYMENT where expiresAt <= NOW() or NULL.
+///
+/// 4. ENTIRE_ROOM CONFLICT CHECK:
+///   SELECT 1 FROM reservation_allocations ra
+///   JOIN reservations r ON r.id = ra.reservationId
+///   WHERE ra.roomId = :roomId
+///     AND (
+///       (r.status = 'PENDING_PAYMENT' AND r.expiresAt IS NOT NULL AND r.expiresAt > NOW())
+///       OR r.status = 'PENDING_VERIFICATION'
+///       OR r.status IN ('CONFIRMED', 'CHECKED_IN')
+///     )
+///     AND ra.checkInDate  < :newCheckOut
+///     AND ra.checkOutDate > :newCheckIn
+///   LIMIT 1;
+///
+/// 5. BED CONFLICT CHECK:
+///   SELECT 1 FROM reservation_allocations ra
+///   JOIN reservations r ON r.id = ra.reservationId
+///   WHERE (
+///       (r.status = 'PENDING_PAYMENT' AND r.expiresAt IS NOT NULL AND r.expiresAt > NOW())
+///       OR r.status = 'PENDING_VERIFICATION'
+///       OR r.status IN ('CONFIRMED', 'CHECKED_IN')
+///     )
+///     AND ra.checkInDate  < :newCheckOut
+///     AND ra.checkOutDate > :newCheckIn
+///     AND (
+///       (ra.allocationMode = 'BED'         AND ra.bedId  = :bedId)
+///       OR (ra.allocationMode = 'ENTIRE_ROOM' AND ra.roomId = :roomId)
+///     )
+///   LIMIT 1;
+///
+/// 6. MAINTENANCE BLOCK CHECK:
+///   SELECT 1 FROM maintenance_blocks
+///   WHERE roomId    = :roomId
+///     AND startDate < :newCheckOut
+///     AND endDate   > :newCheckIn
+///   LIMIT 1;
 model ReservationAllocation {
-  id              Int            @id @default(autoincrement()) @db.UnsignedInt
-  reservationId   Int            @db.UnsignedInt
-  allocationMode  AllocationMode
-  roomId          Int            @db.UnsignedInt
-  /// Set only when allocationMode = BED.
-  bedId           Int?           @db.UnsignedInt
-  /// Inclusive.
-  checkInDate     DateTime       @db.Date
-  /// Exclusive.
-  checkOutDate    DateTime       @db.Date
-  nights          Int            @db.TinyInt
+  id             Int            @id @default(autoincrement()) @db.UnsignedInt
+  reservationId  Int            @db.UnsignedInt
+  allocationMode AllocationMode
+  roomId         Int            @db.UnsignedInt
+  /// Set only when allocationMode = BED. Null for ENTIRE_ROOM allocations.
+  bedId          Int?           @db.UnsignedInt
+  /// Inclusive check-in date.
+  checkInDate    DateTime       @db.Date
+  /// Exclusive check-out date.
+  checkOutDate   DateTime       @db.Date
+  nights         Int            @db.TinyInt
   /// Price per unit per night captured at booking time (snapshot).
-  unitPrice       Decimal        @db.Decimal(12, 2)
-  /// unitPrice × nights.
-  lineTotal       Decimal        @db.Decimal(14, 2)
+  unitPrice      Decimal        @db.Decimal(12, 2)
+  /// unitPrice × nights. Pre-computed for reporting.
+  lineTotal      Decimal        @db.Decimal(14, 2)
 
-  reservation     Reservation    @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  room            Room           @relation(fields: [roomId], references: [id], onDelete: Restrict)
-  bed             Bed?           @relation(fields: [bedId], references: [id], onDelete: Restrict)
+  reservation    Reservation    @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  room           Room           @relation(fields: [roomId], references: [id], onDelete: Restrict)
+  /// Composite FK guarantees the bed belongs to the specified roomId.
+  bed            Bed?           @relation(fields: [bedId, roomId], references: [id, roomId], onDelete: Restrict)
 
-  /// Index that enables efficient overlap queries for ENTIRE_ROOM conflicts.
   @@index([roomId, checkInDate, checkOutDate])
-  /// Index that enables efficient overlap queries for BED conflicts.
   @@index([bedId, checkInDate, checkOutDate])
   @@index([reservationId])
   @@map("reservation_allocations")
@@ -522,47 +671,60 @@ model ReservationAllocation {
 // PAYMENTS
 // =============================================================================
 
-/// A payment record attached to a reservation. Guests transfer money directly
-/// to the hotel's payment account and then submit the transaction reference or
-/// receipt. Platform staff verify the payment independently. Verification does
-/// NOT automatically change the reservation status.
+/// Guest payment record. The guest pays directly to the hotel's designated
+/// payment account and submits proof. The hotel manager or authorized staff
+/// verifies or rejects the payment.
+///
+/// Payment disputes and exceptional cases (e.g. erroneous payments) must be
+/// resolved manually between the hotel, guest and platform. No automated
+/// refund processing exists in this release.
+///
+/// HISTORICAL INTEGRITY: snapshot* fields preserve payment account details
+/// at the moment of payment, so future account edits do not alter history.
 model Payment {
-  id                 Int                 @id @default(autoincrement()) @db.UnsignedInt
-  uuid               String              @unique @default(uuid()) @db.Char(36)
-  reservationId      Int                 @db.UnsignedInt
-  /// The hotel account that received or should receive the payment.
-  paymentAccountId   Int?                @db.UnsignedInt
-  amount             Decimal             @db.Decimal(14, 2)
-  currency           String              @default("ETB") @db.Char(3)
-  method             PaymentMethod
-  status             PaymentStatus       @default(PENDING)
-  /// Transaction reference provided by the guest.
-  referenceNumber    String?             @db.VarChar(255)
-  /// Storage key for an uploaded receipt image, if provided.
-  receiptImageKey    String?             @db.VarChar(500)
-  verifiedById       Int?                @db.UnsignedInt
-  verifiedAt         DateTime?
-  rejectionReason    String?             @db.VarChar(500)
-  /// Timestamp when the guest confirmed they made the payment.
-  paidAt             DateTime?
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @updatedAt
+  id                    Int                   @id @default(autoincrement()) @db.UnsignedInt
+  uuid                  String                @unique @default(uuid()) @db.Char(36)
+  reservationId         Int                   @db.UnsignedInt
+  /// FK to live account. SetNull if account is deleted.
+  paymentAccountId      Int?                  @db.UnsignedInt
+  /// Historical snapshot of account details at time of payment.
+  snapshotProvider      HotelPaymentProvider?
+  snapshotAccountName   String?               @db.VarChar(255)
+  snapshotAccountNumber String?               @db.VarChar(100)
+  snapshotBankName      String?               @db.VarChar(100)
+  /// Total amount submitted by guest (accommodationSubtotal + platformFee).
+  amount                Decimal               @db.Decimal(14, 2)
+  currency              String                @default("ETB") @db.Char(3)
+  method                PaymentMethod
+  status                PaymentStatus         @default(PENDING)
+  /// Transaction reference or slip number provided by the guest.
+  referenceNumber       String?               @db.VarChar(255)
+  /// Storage key for an uploaded receipt image.
+  receiptImageKey       String?               @db.VarChar(500)
+  /// Staff member who verified or rejected this payment.
+  verifiedById          Int?                  @db.UnsignedInt
+  verifiedAt            DateTime?
+  rejectionReason       String?               @db.VarChar(500)
+  /// Timestamp when the guest confirmed they made the transfer.
+  paidAt                DateTime?
+  createdAt             DateTime              @default(now())
+  updatedAt             DateTime              @updatedAt
 
-  reservation        Reservation         @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  paymentAccount     HotelPaymentAccount? @relation(fields: [paymentAccountId], references: [id], onDelete: SetNull)
-  verifiedBy         User?               @relation("PaymentVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
-  attempts           PaymentAttempt[]
-  refunds            Refund[]
+  reservation           Reservation           @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+  paymentAccount        HotelPaymentAccount?  @relation(fields: [paymentAccountId], references: [id], onDelete: Restrict)
+  verifiedBy            User?                 @relation("PaymentVerifier", fields: [verifiedById], references: [id], onDelete: SetNull)
+  attempts              PaymentAttempt[]
+  decisionEvent         PaymentDecisionEvent?
 
+  @@unique([paymentAccountId, referenceNumber], map: "payments_paymentAccountId_referenceNumber_key")
   @@index([reservationId])
   @@index([status])
   @@index([uuid])
   @@map("payments")
 }
 
-/// An individual submission attempt by the guest for a given Payment record.
-/// Allows tracking multiple reference-number corrections without losing history.
-/// Each attempt is append-only and must not be deleted.
+/// Append-only log of guest payment submission attempts.
+/// Rows must never be deleted or updated after insertion.
 model PaymentAttempt {
   id              Int                  @id @default(autoincrement()) @db.UnsignedInt
   paymentId       Int                  @db.UnsignedInt
@@ -579,159 +741,81 @@ model PaymentAttempt {
   @@map("payment_attempts")
 }
 
-/// A refund issued against a verified payment. Refunds do not automatically
-/// alter the reservation or payment status; both must be updated separately.
-model Refund {
-  id            Int          @id @default(autoincrement()) @db.UnsignedInt
-  paymentId     Int          @db.UnsignedInt
-  amount        Decimal      @db.Decimal(14, 2)
-  reason        String       @db.Text
-  method        PaymentMethod
-  status        RefundStatus @default(PENDING)
-  processedById Int?         @db.UnsignedInt
-  processedAt   DateTime?
-  createdAt     DateTime     @default(now())
-  updatedAt     DateTime     @updatedAt
+/// Append-only record of a staff payment verification or rejection decision.
+/// Exactly one final decision per payment.
+model PaymentDecisionEvent {
+  id          Int             @id @default(autoincrement()) @db.UnsignedInt
+  paymentId   Int             @unique @db.UnsignedInt
+  actorUserId Int             @db.UnsignedInt
+  decision    PaymentDecision
+  notes       String?         @db.Text
+  createdAt   DateTime        @default(now())
 
-  payment       Payment      @relation(fields: [paymentId], references: [id], onDelete: Restrict)
-  processedBy   User?        @relation("RefundProcessor", fields: [processedById], references: [id], onDelete: SetNull)
+  payment     Payment         @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  actorUser   User            @relation("PaymentDecisionActor", fields: [actorUserId], references: [id], onDelete: Restrict)
 
-  @@index([paymentId])
-  @@map("refunds")
+  @@index([actorUserId], map: "payment_decision_events_actorUserId_idx")
+  @@map("payment_decision_events")
 }
 
 // =============================================================================
-// COMMISSIONS
+// PLATFORM FEE TRACKING
 // =============================================================================
 
-/// Configurable commission rate applicable to a hotel. If hotelId is null the
-/// rule acts as the platform-wide default. Rules are applied at reservation
-/// creation time; the resulting amount is snapshotted in CommissionLedger.
-model CommissionRule {
-  id              Int                    @id @default(autoincrement()) @db.UnsignedInt
-  /// Null = platform default rule applied to all hotels without a specific rule.
-  hotelId         Int?                   @db.UnsignedInt
-  rateType        CommissionRateType
-  /// Decimal value: 5.0000 = 5 %, or a flat ETB amount.
-  rateValue       Decimal                @db.Decimal(8, 4)
-  bookingScope    CommissionBookingScope @default(ALL)
-  /// Inclusive start of rule applicability.
-  effectiveFrom   DateTime               @db.Date
-  /// Null = rule is open-ended.
-  effectiveUntil  DateTime?              @db.Date
-  isActive        Boolean                @default(true)
-  createdAt       DateTime               @default(now())
-  updatedAt       DateTime               @updatedAt
-
-  hotel           Hotel?                 @relation(fields: [hotelId], references: [id], onDelete: SetNull)
-  ledgerEntries   CommissionLedger[]
-
-  @@index([hotelId])
-  @@index([effectiveFrom, effectiveUntil])
-  @@index([isActive])
-  @@map("commission_rules")
-}
-
-/// Append-only ledger entry created when a reservation is confirmed. Records
-/// the commission rule applied, the base amount, and the calculated commission.
-/// Entries must not be deleted; reversals are recorded as new REVERSED entries.
-model CommissionLedger {
-  id                Int              @id @default(autoincrement()) @db.UnsignedInt
-  reservationId     Int              @db.UnsignedInt
-  hotelId           Int              @db.UnsignedInt
-  ruleId            Int?             @db.UnsignedInt
-  /// Snapshot of the reservation total used as the basis.
-  baseAmount        Decimal          @db.Decimal(14, 2)
-  /// Snapshot of the calculated commission at the time of booking.
-  commissionAmount  Decimal          @db.Decimal(14, 2)
-  /// Snapshot of the rate value applied.
-  appliedRateValue  Decimal          @db.Decimal(8, 4)
-  appliedRateType   CommissionRateType
-  status            LedgerStatus     @default(ACCRUED)
-  settlementId      Int?             @db.UnsignedInt
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
-
-  reservation       Reservation      @relation(fields: [reservationId], references: [id], onDelete: Restrict)
-  hotel             Hotel            @relation(fields: [hotelId], references: [id], onDelete: Restrict)
-  rule              CommissionRule?  @relation(fields: [ruleId], references: [id], onDelete: SetNull)
-  settlement        CommissionSettlement? @relation(fields: [settlementId], references: [id], onDelete: SetNull)
-
-  @@index([reservationId])
-  @@index([hotelId])
-  @@index([status])
-  @@index([settlementId])
-  @@map("commission_ledger")
-}
-
-/// A grouped settlement run covering a date range for a single hotel.
-/// Collects accrued CommissionLedger entries and tracks payment to the platform.
-model CommissionSettlement {
-  id            Int              @id @default(autoincrement()) @db.UnsignedInt
-  uuid          String           @unique @default(uuid()) @db.Char(36)
-  hotelId       Int              @db.UnsignedInt
-  /// Inclusive start of the settlement period.
-  periodFrom    DateTime         @db.Date
-  /// Inclusive end of the settlement period.
-  periodUntil   DateTime         @db.Date
-  totalAmount   Decimal          @db.Decimal(14, 2)
-  status        SettlementStatus @default(DRAFT)
-  settledById   Int?             @db.UnsignedInt
-  notes         String?          @db.Text
-  createdAt     DateTime         @default(now())
-  updatedAt     DateTime         @updatedAt
-
-  hotel         Hotel            @relation(fields: [hotelId], references: [id], onDelete: Restrict)
-  settledBy     User?            @relation("SettlementHandler", fields: [settledById], references: [id], onDelete: SetNull)
-  ledgerEntries CommissionLedger[]
-  payments      SettlementPayment[]
-
-  @@index([hotelId])
-  @@index([status])
-  @@map("commission_settlements")
-}
-
-/// A single payment record for a commission settlement. A settlement may be
-/// paid in multiple tranches, each recorded separately.
-model SettlementPayment {
-  id            Int                  @id @default(autoincrement()) @db.UnsignedInt
-  settlementId  Int                  @db.UnsignedInt
-  method        PaymentMethod
-  amount        Decimal              @db.Decimal(14, 2)
-  reference     String?              @db.VarChar(255)
-  paidAt        DateTime
-  createdAt     DateTime             @default(now())
-
-  settlement    CommissionSettlement @relation(fields: [settlementId], references: [id], onDelete: Restrict)
-
-  @@index([settlementId])
-  @@map("settlement_payments")
-}
-
-// =============================================================================
-// SYSTEM
-// =============================================================================
-
-/// A notification dispatched to a user via email, SMS or in-app channel. The
-/// table serves as a delivery log. No push-notification channel in this release.
-model Notification {
+/// Records the fixed 100 ETB platform fee owed by the hotel to the platform
+/// for each confirmed ONLINE reservation. (WALK_IN and PHONE reservations incur 0 ETB fee).
+///
+/// The guest pays the full amount (accommodation + 100 ETB) to the hotel for online bookings.
+/// The hotel then owes the platform the 100 ETB fee separately.
+/// The Super Admin monitors outstanding fees and records hotel settlements.
+///
+/// One PlatformFeeRecord exists per eligible reservation (created atomically when an ONLINE reservation reaches CONFIRMED).
+/// The fee amount is snapshotted from Reservation.platformFeeAmount (100.00 ETB) and never changed.
+model PlatformFeeRecord {
   id            Int                 @id @default(autoincrement()) @db.UnsignedInt
-  /// Null for notifications sent to unregistered guests (by email/phone).
-  userId        Int?                @db.UnsignedInt
-  reservationId Int?                @db.UnsignedInt
-  /// Machine-readable event type, e.g. booking_confirmed, payment_verified.
-  type          String              @db.VarChar(100)
-  channel       NotificationChannel
-  /// Email address or phone number of the recipient.
-  recipient     String              @db.VarChar(255)
-  subject       String?             @db.VarChar(255)
-  body          String              @db.Text
-  status        NotificationStatus  @default(PENDING)
-  sentAt        DateTime?
+  reservationId Int                 @unique @db.UnsignedInt
+  hotelId       Int                 @db.UnsignedInt
+  /// Snapshotted fee amount in ETB (always 100.00 in this release).
+  feeAmount     Decimal             @db.Decimal(14, 2)
+  currency      String              @default("ETB") @db.Char(3)
+  status        FeeSettlementStatus @default(PENDING)
+  /// Reference when the hotel pays (bank transfer ref, Telebirr ref, etc.).
+  settlementRef String?             @db.VarChar(255)
+  settledAt     DateTime?
+  /// Staff member who recorded the settlement.
+  settledById   Int?                @db.UnsignedInt
+  notes         String?             @db.VarChar(500)
   createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
 
-  user          User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
-  reservation   Reservation?        @relation(fields: [reservationId], references: [id], onDelete: SetNull)
+  hotel         Hotel               @relation(fields: [hotelId], references: [id], onDelete: Restrict)
+  reservation   Reservation         @relation(fields: [reservationId], references: [id], onDelete: Restrict)
+
+  @@index([hotelId])
+  @@index([status])
+  @@index([hotelId, status])
+  @@map("platform_fee_records")
+}
+
+// =============================================================================
+// NOTIFICATIONS
+// =============================================================================
+
+model Notification {
+  id          Int               @id @default(autoincrement()) @db.UnsignedInt
+  userId      Int?              @db.UnsignedInt
+  reservationId Int?            @db.UnsignedInt
+  type        String            @db.VarChar(100)
+  channel     NotificationChannel
+  recipient   String            @db.VarChar(255)
+  subject     String?           @db.VarChar(255)
+  body        String            @db.Text
+  status      NotificationStatus @default(PENDING)
+  sentAt      DateTime?         @db.DateTime(3)
+  createdAt   DateTime          @default(now()) @db.DateTime(3)
+
+  user        User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  reservation Reservation?      @relation(fields: [reservationId], references: [id], onDelete: SetNull)
 
   @@index([userId])
   @@index([reservationId])
@@ -739,26 +823,19 @@ model Notification {
   @@map("notifications")
 }
 
-/// Append-only audit trail. Every significant state change to core entities
-/// is recorded here by the application layer. Rows must never be deleted.
 model AuditLog {
-  id          Int      @id @default(autoincrement()) @db.UnsignedInt
-  /// The staff user who performed the action. Null for system-triggered events.
-  userId      Int?     @db.UnsignedInt
-  /// Machine-readable action name, e.g. reservation.created, payment.verified.
-  action      String   @db.VarChar(100)
-  /// The model/table affected, e.g. Reservation, Payment, Room.
-  entityType  String   @db.VarChar(100)
-  entityId    Int      @db.UnsignedInt
-  /// JSON snapshot of the entity state before the change.
+  id          Int         @id @default(autoincrement()) @db.UnsignedInt
+  userId      Int?        @db.UnsignedInt
+  action      String      @db.VarChar(100)
+  entityType  String      @db.VarChar(100)
+  entityId    Int         @db.UnsignedInt
   oldValues   Json?
-  /// JSON snapshot of the entity state after the change.
   newValues   Json?
-  ipAddress   String?  @db.VarChar(45)
-  userAgent   String?  @db.VarChar(500)
-  createdAt   DateTime @default(now())
+  ipAddress   String?     @db.VarChar(45)
+  userAgent   String?     @db.VarChar(500)
+  createdAt   DateTime    @default(now()) @db.DateTime(3)
 
-  user        User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+  user        User?       @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([entityType, entityId])
   @@index([userId])

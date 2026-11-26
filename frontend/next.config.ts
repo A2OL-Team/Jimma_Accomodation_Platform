@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
+const backendInternalUrl =
+  process.env.BACKEND_INTERNAL_URL || "http://localhost:5000";
+
 const nextConfig: NextConfig = {
-  /* config options here */
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
@@ -11,6 +13,18 @@ const nextConfig: NextConfig = {
         as: "*.css",
       },
     },
+  },
+  async rewrites() {
+    return [
+      {
+        source: "/api/:path*",
+        destination: `${backendInternalUrl}/api/:path*`,
+      },
+      {
+        source: "/uploads/:path*",
+        destination: `${backendInternalUrl}/uploads/:path*`,
+      },
+    ];
   },
 };
 
