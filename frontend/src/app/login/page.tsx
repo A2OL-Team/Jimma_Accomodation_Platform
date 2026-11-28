@@ -156,9 +156,27 @@ export default function LoginPage() {
     <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900">
       <PublicHeader />
       <main className="flex-1">
-        <Suspense fallback={<LoadingSpinner />}>
-          <LoginContent />
-        </Suspense>
+        {/* Split-screen layout */}
+        <div className="flex flex-col lg:flex-row h-full">
+          {/* Left side – image with overlay */}
+          <div className="relative w-full lg:w-1/2 h-64 lg:h-auto bg-[#1E4D3B]">
+            <img
+              src="/images/login/login-image.jpg"
+              alt="Login"
+              className="object-cover w-full h-full"
+              onError={(e) => {
+                (e.currentTarget as HTMLImageElement).style.display = 'none';
+              }}
+            />
+            <div className="absolute inset-0 bg-[#1E4D3B] opacity-50" />
+          </div>
+          {/* Right side – form */}
+          <div className="flex w-full lg:w-1/2 items-center justify-center bg-[#FAF6F0] p-8">
+            <Suspense fallback={<LoadingSpinner />}>
+              <LoginContent />
+            </Suspense>
+          </div>
+        </div>
       </main>
       <PublicFooter />
     </div>
