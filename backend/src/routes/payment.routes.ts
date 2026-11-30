@@ -5,7 +5,14 @@ import { PaymentController } from '../controllers/payment.controller';
 import { authenticate } from '../middlewares/auth.middleware';
 import { requireHotelTenant } from '../middlewares/tenant.middleware';
 import { requirePermission } from '../middlewares/role.middleware';
+import { createRateLimiter } from '../middlewares/rate-limit.middleware';
 import { AppError } from '../middlewares/error.middleware';
+
+const paymentProofRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 20,
+  message: 'Too many payment proof submission attempts. Please try again after 15 minutes.',
+});
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -27,6 +34,7 @@ export const paymentPublicRouter = Router();
 // POST /api/reservations/payment-proof - Public guest proof submission
 paymentPublicRouter.post(
   '/payment-proof',
+  paymentProofRateLimiter,
   upload.single('receipt'),
   PaymentController.submitPaymentProof
 );

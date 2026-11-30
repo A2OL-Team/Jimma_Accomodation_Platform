@@ -12,6 +12,9 @@ import { errorHandler } from './middlewares/error.middleware';
 export const createApp = (): Express => {
   const app = express();
 
+  // Configure reverse-proxy trust explicitly (0 = disabled for direct/local dev; 1 = single trusted proxy hop)
+  app.set('trust proxy', env.TRUST_PROXY);
+
   // 1. Security Headers
   app.use(helmet());
 

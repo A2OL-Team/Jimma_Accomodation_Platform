@@ -1,32 +1,34 @@
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
 import { AuthController } from '../controllers/auth.controller';
 import { authenticate } from '../middlewares/auth.middleware';
-import { env } from '../config/env';
+import { createRateLimiter } from '../middlewares/rate-limit.middleware';
 
 const router = Router();
 
-// Stricter rate limiter specifically for login attempts
-const loginRateLimiter =
-  env.NODE_ENV === 'test'
-    ? (_req: any, _res: any, next: any) => next()
-    : rateLimit({
-        windowMs: 15 * 60 * 1000, // 15 minutes
-        limit: 10, // max 10 failed/successful logins per IP
-        standardHeaders: 'draft-8',
-        legacyHeaders: false,
-        message: {
-          success: false,
-          message: 'Too many login attempts. Please try again after 15 minutes.',
-          timestamp: new Date().toISOString(),
-        },
-      });
+// Dedicated rate limiters for public authentication endpoints
+const loginRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 10, // max 10 login attempts per IP
+  message: 'Too many login attempts. Please try again after 15 minutes.',
+});
+
+const registerRateLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000, // 1 hour
+  limit: 10, // max 10 registrations per IP per hour
+  message: 'Too many registration attempts. Please try again after 1 hour.',
+});
+
+const refreshRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  limit: 30, // max 30 token refresh requests per IP
+  message: 'Too many token refresh attempts. Please try again after 15 minutes.',
+});
 
 // Public authentication endpoints
 router.post('/login', loginRateLimiter, AuthController.login);
-router.post('/refresh', AuthController.refresh);
+router.post('/refresh', refreshRateLimiter, AuthController.refresh);
 router.post('/logout', AuthController.logout);
-router.post('/register', AuthController.register);
+router.post('/register', registerRateLimiter, AuthController.register);
 
 // Protected authenticated user endpoints
 router.get('/me', authenticate, AuthController.getMe);

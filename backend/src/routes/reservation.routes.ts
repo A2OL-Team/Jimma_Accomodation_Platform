@@ -4,7 +4,20 @@ import { ReservationController } from '../controllers/reservation.controller';
 import { authenticate, optionalAuthenticate } from '../middlewares/auth.middleware';
 import { requireRole, requirePermission } from '../middlewares/role.middleware';
 import { requireHotelTenant } from '../middlewares/tenant.middleware';
+import { createRateLimiter } from '../middlewares/rate-limit.middleware';
 import { ApiResponse } from '../utils/api-response';
+
+const lookupRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 30,
+  message: 'Too many reservation lookup attempts. Please try again after 15 minutes.',
+});
+
+const cancelRateLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  limit: 15,
+  message: 'Too many reservation cancellation attempts. Please try again after 15 minutes.',
+});
 
 export const availabilityRouter = Router();
 
@@ -21,7 +34,7 @@ reservationPublicRouter.post(
 );
 
 // GET /api/reservations/lookup - Public reservation lookup
-reservationPublicRouter.get('/lookup', ReservationController.lookupReservation);
+reservationPublicRouter.get('/lookup', lookupRateLimiter, ReservationController.lookupReservation);
 
 // GET /api/reservations/my - Authenticated guest reservation history
 reservationPublicRouter.get('/my', authenticate, ReservationController.listMyReservations);
@@ -32,6 +45,7 @@ reservationPublicRouter.get('/my/:id', authenticate, ReservationController.getMy
 // POST /api/reservations/:bookingRef/cancel - Guest cancellation (authenticated owner or verified contact)
 reservationPublicRouter.post(
   '/:bookingRef/cancel',
+  cancelRateLimiter,
   optionalAuthenticate,
   ReservationController.cancelGuestReservation
 );

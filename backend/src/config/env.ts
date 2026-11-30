@@ -87,6 +87,16 @@ export const envSchema = z
     SMSHUB_WEBHOOK_SECRET: z
       .string()
       .optional(),
+    TRUST_PROXY: z.coerce
+      .number()
+      .int()
+      .min(0, 'TRUST_PROXY must be >= 0')
+      .max(5, 'TRUST_PROXY must be <= 5')
+      .default(0),
+    ENABLE_API_DOCS: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
   })
   .transform((data) => {
     // In development or test, allow local-only defaults if not explicitly set
@@ -230,6 +240,8 @@ export const parseEnv = () => {
     SMSHUB_BASE_URL: string;
     SMSHUB_TEST_MODE: boolean;
     SMSHUB_WEBHOOK_SECRET?: string;
+    TRUST_PROXY: number;
+    ENABLE_API_DOCS: boolean;
   };
 };
 

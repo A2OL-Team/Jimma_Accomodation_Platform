@@ -1,4 +1,5 @@
 import { Request, Response, NextFunction } from 'express';
+import multer from 'multer';
 import { ZodError } from 'zod';
 import { env } from '../config/env';
 import { ApiResponse } from '../utils/api-response';
@@ -34,6 +35,20 @@ export const errorHandler = (
       400,
       formattedErrors
     );
+    return;
+  }
+
+  // Handle Multer File Upload Errors (never leak internal paths/stack traces)
+  if (err instanceof multer.MulterError) {
+    if (err.code === 'LIMIT_FILE_SIZE') {
+      ApiResponse.error(
+        res,
+        'Uploaded file exceeds the maximum allowed size limit (5 MB)',
+        413
+      );
+      return;
+    }
+    ApiResponse.error(res, 'Invalid file upload request', 400);
     return;
   }
 

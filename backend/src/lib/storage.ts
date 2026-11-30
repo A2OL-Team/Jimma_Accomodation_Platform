@@ -1,6 +1,16 @@
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
+import { validateFileContent } from '../utils/file-validation.util';
+import { AppError } from '../middlewares/error.middleware';
+
+const MIME_TO_EXTENSION: Record<string, string> = {
+  'image/jpeg': '.jpg',
+  'image/jpg': '.jpg',
+  'image/png': '.png',
+  'image/webp': '.webp',
+  'application/pdf': '.pdf',
+};
 
 export interface UploadedFileMeta {
   storageKey: string;
@@ -32,22 +42,47 @@ export class LocalStorageProvider implements IStorageProvider {
     }
   }
 
+  private resolveWithinBase(relativePath: string): string {
+    const cleaned = relativePath.replace(/\\/g, '/').replace(/^\/+/, '');
+    const resolved = path.resolve(this.baseDir, cleaned);
+    if (resolved !== this.baseDir && !resolved.startsWith(this.baseDir + path.sep)) {
+      throw new AppError('Invalid storage path: path traversal is not permitted', 400);
+    }
+    return resolved;
+  }
+
   async upload(
     file: Express.Multer.File,
     folder: string
   ): Promise<UploadedFileMeta> {
-    const targetFolder = path.join(this.baseDir, folder);
+    const targetFolder = this.resolveWithinBase(folder);
     if (!fs.existsSync(targetFolder)) {
       fs.mkdirSync(targetFolder, { recursive: true });
     }
 
-    const ext = path.extname(file.originalname).toLowerCase();
+    // Derive extension strictly from verified binary signature or allowlisted MIME (never client filename)
+    let ext = '';
+    let verifiedMime = file.mimetype;
+    if (file.buffer && file.buffer.length >= 8) {
+      const sig = validateFileContent(file, { allowPdf: true });
+      if (!sig.isValid) {
+        throw new AppError(sig.error || 'Invalid uploaded file content', 400);
+      }
+      ext = sig.detectedExtension;
+      verifiedMime = sig.detectedMime;
+    } else if (file.mimetype && MIME_TO_EXTENSION[file.mimetype.toLowerCase()]) {
+      ext = MIME_TO_EXTENSION[file.mimetype.toLowerCase()];
+    } else {
+      throw new AppError('Unsupported or unverifiable file type', 400);
+    }
+
     const uniqueName = `${crypto.randomUUID()}${ext}`;
-    const filePath = path.join(targetFolder, uniqueName);
+    const filePath = this.resolveWithinBase(path.posix.join(folder.replace(/\\/g, '/'), uniqueName));
 
     await fs.promises.writeFile(filePath, file.buffer);
 
-    const storageKey = `${folder}/${uniqueName}`.replace(/\\/g, '/');
+    const safeFolder = folder.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const storageKey = `${safeFolder}/${uniqueName}`;
     const url = `/uploads/${storageKey}`;
 
     return {
@@ -55,12 +90,20 @@ export class LocalStorageProvider implements IStorageProvider {
       url,
       fileName: file.originalname,
       size: file.size,
-      mimeType: file.mimetype,
+      mimeType: verifiedMime,
     };
   }
 
   async delete(storageKey: string): Promise<void> {
-    const filePath = path.join(this.baseDir, storageKey);
+    if (!storageKey || typeof storageKey !== 'string') return;
+    let filePath: string;
+    try {
+      filePath = this.resolveWithinBase(storageKey);
+    } catch {
+      console.warn('Blocked unsafe storage delete outside base directory');
+      return;
+    }
+    if (filePath === this.baseDir) return;
     try {
       if (fs.existsSync(filePath)) {
         await fs.promises.unlink(filePath);
