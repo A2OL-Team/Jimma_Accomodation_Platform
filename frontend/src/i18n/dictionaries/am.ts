@@ -175,6 +175,9 @@ export const amDictionary: {
     holdActiveNote:
       'እባክዎ ሰዓቱ ከማለቁ በፊት ክፍያውን ለሆቴሉ ፈጽመው ደረሰኝ ያስገቡ፤ ያለበለዚያ ማስያዣው ሊሰረዝ ይችላል።',
     proceedToPaymentProof: 'የክፍያ ደረሰኝ አሁን አስገባ',
+    accommodationAmount: 'የማረፊያ ክፍያ',
+    platformFee: 'የስርዓቱ ክፍያ',
+    amountGuestPays: 'እንግዳ ለሆቴሉ የሚከፍለው',
   },
   payment: {
     title: 'ቀጥተኛ የሆቴል ክፍያ እና ደረሰኝ መላኪያ',

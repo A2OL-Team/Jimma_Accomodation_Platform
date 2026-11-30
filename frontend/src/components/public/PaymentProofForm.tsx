@@ -20,6 +20,8 @@ export interface PaymentProofFormProps {
   hotelContactPhone?: string | null;
   hotelContactEmail?: string | null;
   totalAmount?: string | number;
+  accommodationSubtotal?: string | number;
+  platformFeeAmount?: string | number;
   currency?: string;
   onSubmitted?: (result: SubmitPaymentProofResponse) => void;
 }
@@ -31,6 +33,8 @@ export function PaymentProofForm({
   hotelContactPhone,
   hotelContactEmail,
   totalAmount,
+  accommodationSubtotal,
+  platformFeeAmount,
   currency = 'ETB',
   onSubmitted,
 }: PaymentProofFormProps) {
@@ -142,9 +146,27 @@ export function PaymentProofForm({
     <div className="space-y-6">
       <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-5">
         <h3 className="text-base font-semibold text-zinc-900">{t('payment.instructionsTitle')}</h3>
-        {totalAmount !== undefined && (
+        {accommodationSubtotal !== undefined && platformFeeAmount !== undefined ? (
+          <div className="mt-2 space-y-2 text-sm text-emerald-800">
+            <div className="flex justify-between">
+              <span>{t('booking.accommodationAmount')}</span>
+              <span>{formatCurrency(Number(accommodationSubtotal), currency)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>{t('booking.platformFee')}</span>
+              <span>{formatCurrency(Number(platformFeeAmount), currency)}</span>
+            </div>
+            <div className="flex justify-between border-t pt-2 font-bold">
+              <span>{t('booking.totalLabel')}</span>
+              <span>{formatCurrency(Number(accommodationSubtotal) + Number(platformFeeAmount), currency)}</span>
+            </div>
+            <p className="text-xs text-emerald-700">
+              {t('booking.amountGuestPays')}: {formatCurrency(Number(accommodationSubtotal), currency)}
+            </p>
+          </div>
+        ) : (
           <p className="mt-2 text-sm font-semibold text-emerald-800">
-            {t('booking.totalLabel')}: {formatCurrency(totalAmount, currency)}
+            {t('booking.totalLabel')}: {formatCurrency(totalAmount ?? 0, currency)}
           </p>
         )}
         <ul className="mt-3 space-y-2 text-sm text-zinc-700">

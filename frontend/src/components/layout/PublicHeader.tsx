@@ -34,21 +34,21 @@ export function PublicHeader() {
   };
 
   return (
-    <header className="sticky top-0 z-40 border-b border-zinc-200 bg-forest-green/95 backdrop-blur">
+    <header className="sticky top-0 z-40 border-b border-emerald-900/40 bg-forest-green/95 text-white backdrop-blur">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-8">
         <Link
           href="/"
-          className="flex items-center gap-2.5 text-white focus:outline-none focus:ring-2 focus:ring-forest-green rounded-lg"
+          className="flex items-center gap-2.5 rounded-lg text-white focus:outline-none focus:ring-2 focus:ring-white/70"
         >
           <span
             aria-hidden="true"
-            className="flex h-9 w-9 items-center justify-center rounded-lg bg-forest-green text-sm font-bold text-white shadow-sm"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white text-sm font-bold text-forest-green shadow-sm"
           >
             JA
           </span>
           <span className="flex flex-col">
-            <span className="text-sm font-bold tracking-tight sm:text-base">{t('app.name')}</span>
-            <span className="hidden text-[11px] text-zinc-500 sm:block">{t('app.tagline')}</span>
+            <span className="text-sm font-bold tracking-tight text-white sm:text-base">{t('app.name')}</span>
+            <span className="hidden text-[11px] text-emerald-100/85 sm:block">{t('app.tagline')}</span>
           </span>
         </Link>
 
@@ -61,10 +61,10 @@ export function PublicHeader() {
                 key={item.href}
                 href={item.href}
                 className={`rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
-                      isActive
-                        ? 'bg-forest-green/30 text-white'
-                        : 'text-white hover:bg-forest-green/10 hover:text-white'
-                    }`}
+                  isActive
+                    ? 'bg-white/15 text-white'
+                    : 'text-emerald-100 hover:bg-white/10 hover:text-white'
+                }`}
               >
                 {item.label}
               </Link>
@@ -81,7 +81,7 @@ export function PublicHeader() {
             value={locale}
             onChange={handleLocaleChange}
             aria-label={t('language.label')}
-            className="rounded-lg border border-zinc-300 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-800 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            className="rounded-lg border border-white/25 bg-white/95 px-2.5 py-1.5 text-xs font-medium text-zinc-900 focus:outline-none focus:ring-2 focus:ring-white"
           >
             <option value="en">{t('language.en')}</option>
             <option value="am">{t('language.am')}</option>
@@ -94,14 +94,14 @@ export function PublicHeader() {
               {dashboardHref && (
                 <Link
                   href={dashboardHref}
-                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-900 hover:bg-white"
                 >
                   {t('nav.dashboard')}
                 </Link>
               )}
               <Link
                 href="/account"
-                className="rounded-lg border border-zinc-200 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50"
+                className="rounded-lg border border-white/25 bg-white/10 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/20"
               >
                 {t('nav.account')}
               </Link>
@@ -112,7 +112,7 @@ export function PublicHeader() {
           ) : (
             <Link
               href="/login"
-              className="rounded-lg bg-emerald-700 px-3.5 py-1.5 text-sm font-medium text-white hover:bg-emerald-800"
+              className="rounded-lg bg-white px-3.5 py-1.5 text-sm font-semibold text-forest-green shadow-sm transition hover:bg-emerald-50"
             >
               {t('nav.login')}
             </Link>
@@ -121,21 +121,21 @@ export function PublicHeader() {
 
         <div className="flex items-center gap-2 md:hidden">
           {isAuthenticated && user && <NotificationBell />}
-        <button
-          type="button"
-          onClick={() => setMobileMenuOpen((prev) => !prev)}
+          <button
+            type="button"
+            onClick={() => setMobileMenuOpen((prev) => !prev)}
           aria-expanded={mobileMenuOpen}
-          aria-label="Toggle navigation menu"
-          className="inline-flex items-center justify-center rounded-lg border border-zinc-300 p-2 text-zinc-700 hover:bg-zinc-100 md:hidden"
-        >
-          <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
-            {mobileMenuOpen ? (
-              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-            ) : (
-              <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
-            )}
-          </svg>
-        </button>
+            aria-label="Toggle navigation menu"
+            className="inline-flex items-center justify-center rounded-lg border border-white/30 p-2 text-white hover:bg-white/10"
+          >
+            <svg className="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+              {mobileMenuOpen ? (
+                <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+              ) : (
+                <path strokeLinecap="round" strokeLinejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+              )}
+            </svg>
+          </button>
         </div>
       </div>
 

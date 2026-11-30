@@ -176,6 +176,9 @@ export const orDictionary: {
     holdActiveNote:
       'Maaloo sa’aatiin osoo hin xumuramin kaffaltii hoteelaaf kaffaliiti nagahee ergi; yoo ta’uu baate qabsiisni haqamuu danda’a.',
     proceedToPaymentProof: 'Nagahee Kaffaltii Amma Ergi',
+    accommodationAmount: 'Gatii Bultii',
+    platformFee: 'Kaffaltii Platformii',
+    amountGuestPays: 'Konkolaataan Hoteelaaf Kaffalamu',
   },
   payment: {
     title: 'Kaffaltii Kallattii Hoteelaa fi Ergaa Nagahee',

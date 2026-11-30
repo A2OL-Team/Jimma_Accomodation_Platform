@@ -172,6 +172,9 @@ export const enDictionary = {
     holdActiveNote:
       'Please pay the hotel directly and submit your payment proof before the timer expires, otherwise the reservation may expire automatically.',
     proceedToPaymentProof: 'Submit Payment Proof Now',
+    accommodationAmount: 'Accommodation Amount',
+    platformFee: 'Platform Fee',
+    amountGuestPays: 'Amount Guest Pays Hotel',
   },
   payment: {
     title: 'Direct Hotel Payment & Proof Upload',

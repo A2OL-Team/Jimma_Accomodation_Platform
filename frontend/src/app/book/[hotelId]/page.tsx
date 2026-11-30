@@ -124,9 +124,8 @@ function BookHotelContent() {
           price: 0,
         };
       }
-      const roomLabel = `${t(getRoomTypeTranslationKey(room.roomType))}${
-        room.roomNumber ? ` #${room.roomNumber}` : ''
-      }`;
+      const roomLabel = `${t(getRoomTypeTranslationKey(room.roomType))}${room.roomNumber ? ` #${room.roomNumber}` : ''
+        }`;
       if (alloc.allocationMode === 'ENTIRE_ROOM') {
         return {
           ...alloc,
@@ -291,13 +290,12 @@ function BookHotelContent() {
         ].map((item) => (
           <li
             key={item.key}
-            className={`rounded-xl border px-3 py-2.5 text-center ${
-              item.active
-                ? 'border-emerald-600 bg-emerald-50 text-emerald-900 font-semibold'
-                : item.done
-                  ? 'border-emerald-200 bg-white text-emerald-700'
-                  : 'border-zinc-200 bg-white text-zinc-500'
-            }`}
+            className={`rounded-xl border px-3 py-2.5 text-center ${item.active
+              ? 'border-emerald-600 bg-emerald-50 text-emerald-900 font-semibold'
+              : item.done
+                ? 'border-emerald-200 bg-white text-emerald-700'
+                : 'border-zinc-200 bg-white text-zinc-500'
+              }`}
           >
             {item.label}
           </li>
@@ -441,9 +439,24 @@ function BookHotelContent() {
               ))}
             </ul>
             {estimatedTotal > 0 && (
-              <div className="mt-3 flex items-center justify-between text-base font-bold text-emerald-900">
-                <span>{t('booking.totalLabel')}</span>
-                <span>{formatCurrency(estimatedTotal)}</span>
+              <div className="mt-3 flex flex-col space-y-2 text-base font-bold text-emerald-900">
+                <div className="flex justify-between">
+                  <span>{t('booking.accommodationAmount')}</span>
+                  <span>{formatCurrency(estimatedTotal)}</span>
+                </div>
+                {/* Platform fee is a fixed 100 ETB for online bookings – fetched from backend after reservation creation.
+                    For the review step we display the known constant. */}
+                <div className="flex justify-between">
+                  <span>{t('booking.platformFee')}</span>
+                  <span>{formatCurrency(100)}</span>
+                </div>
+                <div className="flex justify-between border-t pt-2">
+                  <span>{t('booking.totalLabel')}</span>
+                  <span>{formatCurrency(estimatedTotal + 100)}</span>
+                </div>
+                <p className="text-xs text-emerald-700">
+                  {t('booking.amountGuestPays')}: {formatCurrency(estimatedTotal)}
+                </p>
               </div>
             )}
           </div>
@@ -514,6 +527,8 @@ function BookHotelContent() {
             hotelName={createdReservation.hotel?.name || hotelName}
             hotelContactPhone={createdReservation.hotel?.contactPhone ?? hotel.contactPhone}
             hotelContactEmail={createdReservation.hotel?.contactEmail ?? hotel.contactEmail}
+            accommodationSubtotal={createdReservation.accommodationSubtotal}
+            platformFeeAmount={createdReservation.platformFeeAmount}
             totalAmount={createdReservation.totalAmount}
             currency={createdReservation.currency}
           />

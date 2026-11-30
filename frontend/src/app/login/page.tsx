@@ -1,6 +1,7 @@
 'use client';
 
 import React, { Suspense, useEffect, useState } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
@@ -29,6 +30,7 @@ function LoginContent() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -87,25 +89,37 @@ function LoginContent() {
   }
 
   return (
-    <div className="mx-auto max-w-md px-4 py-12 sm:px-6">
+    <div className="w-full max-w-md">
       <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
+        <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-forest-green">
+          {t('app.name')}
+        </div>
         <h1 className="text-2xl font-bold tracking-tight text-zinc-900">{t('auth.loginTitle')}</h1>
         <p className="mt-1.5 text-sm text-zinc-600">{t('auth.loginSubtitle')}</p>
 
         {reason === 'password_changed' && (
-          <div role="status" className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+          <div
+            role="status"
+            className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+          >
             {t('auth.passwordChangedNotice')}
           </div>
         )}
 
         {reason === 'session_expired' && (
-          <div role="status" className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+          <div
+            role="status"
+            className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900"
+          >
             {t('auth.sessionExpiredNotice')}
           </div>
         )}
 
         {submitError && (
-          <div role="alert" className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          <div
+            role="alert"
+            className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+          >
             {submitError}
           </div>
         )}
@@ -123,17 +137,29 @@ function LoginContent() {
             required
           />
 
-          <Input
-            type="password"
-            name="password"
-            autoComplete="current-password"
-            label={t('auth.password')}
-            placeholder={t('auth.passwordPlaceholder')}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            error={fieldErrors.password}
-            required
-          />
+          <div className="relative">
+            <Input
+              type={showPassword ? 'text' : 'password'}
+              name="password"
+              autoComplete="current-password"
+              label={t('auth.password')}
+              placeholder={t('auth.passwordPlaceholder')}
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              error={fieldErrors.password}
+              className="pr-16"
+              required
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword((prev) => !prev)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-pressed={showPassword}
+              className="absolute right-2.5 top-[34px] rounded px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+            >
+              {showPassword ? 'Hide' : 'Show'}
+            </button>
+          </div>
 
           <Button type="submit" isLoading={submitting} disabled={submitting} className="w-full" size="lg">
             {submitting ? t('auth.loggingIn') : t('auth.loginBtn')}
@@ -152,26 +178,43 @@ function LoginContent() {
 }
 
 export default function LoginPage() {
+  const [imgError, setImgError] = useState(false);
+
   return (
-    <div className="flex min-h-screen flex-col bg-zinc-50 text-zinc-900">
+    <div className="flex min-h-screen flex-col bg-warm-cream text-deep-espresso">
       <PublicHeader />
-      <main className="flex-1">
+      <main className="flex flex-1">
         {/* Split-screen layout */}
-        <div className="flex flex-col lg:flex-row h-full">
-          {/* Left side – image with overlay */}
-          <div className="relative w-full lg:w-1/2 h-64 lg:h-auto bg-[#1E4D3B]">
-            <img
-              src="/images/login/login-image.jpg"
-              alt="Login"
-              className="object-cover w-full h-full"
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).style.display = 'none';
-              }}
-            />
-            <div className="absolute inset-0 bg-[#1E4D3B] opacity-50" />
+        <div className="flex w-full flex-col lg:flex-row">
+          {/* Left side – Jimma accommodation image with forest-green fallback */}
+          <div className="relative min-h-[220px] w-full overflow-hidden bg-[#1E4D3B] sm:min-h-[280px] lg:min-h-full lg:w-1/2">
+            {!imgError && (
+              <Image
+                src="/images/login/login-image.jpg"
+                alt="Jimma accommodation"
+                fill
+                priority
+                sizes="(max-width: 1024px) 100vw, 50vw"
+                className="object-cover"
+                onError={() => setImgError(true)}
+              />
+            )}
+            <div className="absolute inset-0 bg-gradient-to-t from-[#1E4D3B]/90 via-[#1E4D3B]/45 to-[#1E4D3B]/30" />
+            <div className="relative z-10 flex h-full flex-col justify-end p-6 text-white sm:p-10">
+              <p className="text-xs font-semibold uppercase tracking-widest text-emerald-200">
+                Jimma, Ethiopia
+              </p>
+              <h2 className="mt-1.5 text-xl font-bold tracking-tight sm:text-2xl lg:text-3xl">
+                Hospitality in the Heart of Jimma
+              </h2>
+              <p className="mt-2 hidden max-w-md text-sm leading-relaxed text-emerald-100/90 sm:block">
+                Verified hotels, rooms, and bed reservations with transparent pricing and local support.
+              </p>
+            </div>
           </div>
+
           {/* Right side – form */}
-          <div className="flex w-full lg:w-1/2 items-center justify-center bg-[#FAF6F0] p-8">
+          <div className="flex w-full items-center justify-center bg-[#FAF6F0] px-4 py-10 sm:px-8 lg:w-1/2 lg:px-12">
             <Suspense fallback={<LoadingSpinner />}>
               <LoginContent />
             </Suspense>
