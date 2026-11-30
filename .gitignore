@@ -57,6 +57,7 @@ npm-debug.log*
 
 # Database backups
 *.sql
+!backend/prisma/migrations/**/*.sql
 *.sql.gz
 *.dump
 *.bak
