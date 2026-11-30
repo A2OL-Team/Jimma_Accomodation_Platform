@@ -15,6 +15,7 @@ import { prisma } from '../lib/prisma';
 import { AppError } from '../middlewares/error.middleware';
 import { storageProvider, UploadedFileMeta } from '../lib/storage';
 import { AuditService } from './audit.service';
+import { NotificationService } from './notification.service';
 import { validateFileContent } from '../utils/file-validation.util';
 import { withDbRetry } from '../utils/db-retry.util';
 import {
@@ -403,12 +404,37 @@ export class PaymentService {
             tx
           );
 
+          const resContext = await tx.reservation.findUnique({
+            where: { id: lockedRes.id },
+            select: {
+              hotel: { select: { name: true } },
+              guests: { where: { isPrimary: true }, select: { phone: true } },
+            },
+          });
+
+          const notifResult = await NotificationService.enqueueReservationEvent(tx, {
+            eventType: 'PAYMENT_PROOF_SUBMITTED',
+            reservationId: lockedRes.id,
+            bookingRef: lockedRes.bookingRef,
+            userId: lockedRes.userId,
+            hotelName: resContext?.hotel?.name,
+            guestPhone: resContext?.guests?.[0]?.phone,
+            entitySubKey: `payment:${payment.id}`,
+            templateParams: {
+              accommodationAmount: Number(lockedRes.accommodationSubtotal),
+              currency: lockedRes.currency,
+            },
+          });
+
           return {
             payment,
             reservation: updatedReservation,
+            pendingSmsNotificationId: notifResult.smsNotificationId,
           };
         });
       });
+
+      await NotificationService.dispatchSmsById(result.pendingSmsNotificationId);
 
       return {
         paymentId: result.payment.id,
@@ -464,7 +490,7 @@ export class PaymentService {
       throw new AppError('Payment record not found', 404);
     }
 
-    return await withDbRetry(async () => {
+    const result = await withDbRetry(async () => {
       return await prisma.$transaction(async (tx) => {
         // 1. Lock Reservation first
         await tx.$queryRaw`SELECT id FROM reservations WHERE id = ${paymentPre.reservationId} FOR UPDATE`;
@@ -598,13 +624,44 @@ export class PaymentService {
           tx
         );
 
+        const resContext = await tx.reservation.findUnique({
+          where: { id: reservation.id },
+          select: {
+            hotel: { select: { name: true } },
+            guests: { where: { isPrimary: true }, select: { phone: true } },
+          },
+        });
+
+        const notifResult = await NotificationService.enqueueReservationEvent(tx, {
+          eventType: 'PAYMENT_APPROVED',
+          reservationId: reservation.id,
+          bookingRef: reservation.bookingRef,
+          userId: reservation.userId,
+          hotelName: resContext?.hotel?.name,
+          guestPhone: resContext?.guests?.[0]?.phone,
+          entitySubKey: `payment:${payment.id}`,
+          templateParams: {
+            accommodationAmount: Number(reservation.accommodationSubtotal),
+            currency: reservation.currency,
+          },
+        });
+
         return {
           payment: updatedPayment,
           reservation: updatedReservation,
           platformFeeRecord,
+          pendingSmsNotificationId: notifResult.smsNotificationId,
         };
       });
     });
+
+    await NotificationService.dispatchSmsById(result.pendingSmsNotificationId);
+
+    return {
+      payment: result.payment,
+      reservation: result.reservation,
+      platformFeeRecord: result.platformFeeRecord,
+    };
   }
 
   /**
@@ -630,7 +687,7 @@ export class PaymentService {
       throw new AppError('Payment record not found', 404);
     }
 
-    return await withDbRetry(async () => {
+    const result = await withDbRetry(async () => {
       return await prisma.$transaction(async (tx) => {
         // 1. Lock Reservation first
         await tx.$queryRaw`SELECT id FROM reservations WHERE id = ${paymentPre.reservationId} FOR UPDATE`;
@@ -742,12 +799,41 @@ export class PaymentService {
           tx
         );
 
+        const resContext = await tx.reservation.findUnique({
+          where: { id: reservation.id },
+          select: {
+            hotel: { select: { name: true } },
+            guests: { where: { isPrimary: true }, select: { phone: true } },
+          },
+        });
+
+        const notifResult = await NotificationService.enqueueReservationEvent(tx, {
+          eventType: 'PAYMENT_REJECTED',
+          reservationId: reservation.id,
+          bookingRef: reservation.bookingRef,
+          userId: reservation.userId,
+          hotelName: resContext?.hotel?.name,
+          guestPhone: resContext?.guests?.[0]?.phone,
+          entitySubKey: `payment:${payment.id}`,
+          templateParams: {
+            reason: input.rejectionReason,
+          },
+        });
+
         return {
           payment: updatedPayment,
           reservation: updatedReservation,
+          pendingSmsNotificationId: notifResult.smsNotificationId,
         };
       });
     });
+
+    await NotificationService.dispatchSmsById(result.pendingSmsNotificationId);
+
+    return {
+      payment: result.payment,
+      reservation: result.reservation,
+    };
   }
 
   /**

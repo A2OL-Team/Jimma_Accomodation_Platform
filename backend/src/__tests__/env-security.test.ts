@@ -179,4 +179,75 @@ describe('Phase 1 — Production Security Configuration (F-01)', () => {
       }
     });
   });
+
+  describe('Stage 27.3: SMSHUB_WEBHOOK_SECRET Validation', () => {
+    it('allows SMSHUB_WEBHOOK_SECRET to be omitted in development and test when SMS_PROVIDER=smshub', () => {
+      for (const nodeEnv of ['development', 'test'] as const) {
+        const result = validateEnv({
+          NODE_ENV: nodeEnv,
+          PORT: '5000',
+          DATABASE_URL: validDbUrl,
+          FRONTEND_URL: 'http://localhost:3000',
+          SMS_PROVIDER: 'smshub',
+          SMSHUB_API_KEY: 'sk_test_123',
+        });
+        expect(result.success).toBe(true);
+      }
+    });
+
+    it('fails in production when SMS_PROVIDER=smshub and SMSHUB_WEBHOOK_SECRET is missing or blank', () => {
+      for (const secret of [undefined, '', '   ']) {
+        const result = validateEnv({
+          NODE_ENV: 'production',
+          PORT: '5000',
+          DATABASE_URL: validDbUrl,
+          JWT_SECRET: validProductionAccessSecret,
+          JWT_REFRESH_SECRET: validProductionRefreshSecret,
+          FRONTEND_URL: 'https://jimma-platform.et',
+          SMS_PROVIDER: 'smshub',
+          SMSHUB_API_KEY: 'sk_live_123',
+          ...(secret !== undefined ? { SMSHUB_WEBHOOK_SECRET: secret } : {}),
+        });
+
+        expect(result.success).toBe(false);
+        if (!result.success) {
+          const error = result.error.issues.find((i) =>
+            i.path.includes('SMSHUB_WEBHOOK_SECRET')
+          );
+          expect(error).toBeDefined();
+          expect(error?.message).toContain(
+            'SMSHUB_WEBHOOK_SECRET is mandatory in production when SMS_PROVIDER is smshub'
+          );
+        }
+      }
+    });
+
+    it('does not require SMSHUB_WEBHOOK_SECRET in production when SMS_PROVIDER is mock', () => {
+      const result = validateEnv({
+        NODE_ENV: 'production',
+        PORT: '5000',
+        DATABASE_URL: validDbUrl,
+        JWT_SECRET: validProductionAccessSecret,
+        JWT_REFRESH_SECRET: validProductionRefreshSecret,
+        FRONTEND_URL: 'https://jimma-platform.et',
+        SMS_PROVIDER: 'mock',
+      });
+      expect(result.success).toBe(true);
+    });
+
+    it('succeeds in production when SMS_PROVIDER=smshub and SMSHUB_WEBHOOK_SECRET is set', () => {
+      const result = validateEnv({
+        NODE_ENV: 'production',
+        PORT: '5000',
+        DATABASE_URL: validDbUrl,
+        JWT_SECRET: validProductionAccessSecret,
+        JWT_REFRESH_SECRET: validProductionRefreshSecret,
+        FRONTEND_URL: 'https://jimma-platform.et',
+        SMS_PROVIDER: 'smshub',
+        SMSHUB_API_KEY: 'sk_live_123',
+        SMSHUB_WEBHOOK_SECRET: 'whsec_prod_secret_xyz',
+      });
+      expect(result.success).toBe(true);
+    });
+  });
 });

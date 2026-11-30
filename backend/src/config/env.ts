@@ -60,6 +60,33 @@ export const envSchema = z
       .string()
       .url('FRONTEND_URL must be a valid URL')
       .default('http://localhost:3000'),
+    SMS_PROVIDER: z
+      .enum(['mock', 'custom_http', 'smshub'])
+      .default('mock'),
+    SMS_API_URL: z
+      .string()
+      .url('SMS_API_URL must be a valid URL')
+      .optional(),
+    SMS_API_KEY: z
+      .string()
+      .optional(),
+    SMS_SENDER_ID: z
+      .string()
+      .optional(),
+    SMSHUB_API_KEY: z
+      .string()
+      .optional(),
+    SMSHUB_BASE_URL: z
+      .string()
+      .url('SMSHUB_BASE_URL must be a valid URL')
+      .default('https://smshub.et'),
+    SMSHUB_TEST_MODE: z
+      .enum(['true', 'false'])
+      .default('true')
+      .transform((v) => v === 'true'),
+    SMSHUB_WEBHOOK_SECRET: z
+      .string()
+      .optional(),
   })
   .transform((data) => {
     // In development or test, allow local-only defaults if not explicitly set
@@ -135,6 +162,19 @@ export const envSchema = z
           message: 'JWT_REFRESH_SECRET must be distinct from JWT_SECRET to prevent token confusion',
         });
       }
+
+      // 5. Require SMSHUB_WEBHOOK_SECRET in production when SMS_PROVIDER=smshub
+      if (
+        data.SMS_PROVIDER === 'smshub' &&
+        (!data.SMSHUB_WEBHOOK_SECRET || data.SMSHUB_WEBHOOK_SECRET.trim().length === 0)
+      ) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ['SMSHUB_WEBHOOK_SECRET'],
+          message:
+            'SMSHUB_WEBHOOK_SECRET is mandatory in production when SMS_PROVIDER is smshub',
+        });
+      }
     } else {
       // In development / test mode: if provided, validate minimum 16 chars
       if (data.JWT_SECRET && data.JWT_SECRET.length < 16) {
@@ -182,6 +222,14 @@ export const parseEnv = () => {
     JWT_SECRET: string;
     JWT_REFRESH_SECRET: string;
     FRONTEND_URL: string;
+    SMS_PROVIDER: 'mock' | 'custom_http' | 'smshub';
+    SMS_API_URL?: string;
+    SMS_API_KEY?: string;
+    SMS_SENDER_ID?: string;
+    SMSHUB_API_KEY?: string;
+    SMSHUB_BASE_URL: string;
+    SMSHUB_TEST_MODE: boolean;
+    SMSHUB_WEBHOOK_SECRET?: string;
   };
 };
 

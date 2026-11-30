@@ -3,6 +3,7 @@ import { Prisma, ReservationStatus, BookingType, AllocationMode, RoomType, FeeSe
 import { prisma } from '../lib/prisma';
 import { AppError } from '../middlewares/error.middleware';
 import { AuditService } from './audit.service';
+import { NotificationService } from './notification.service';
 import { withDbRetry } from '../utils/db-retry.util';
 import {
   AvailabilityQueryInput,
@@ -288,7 +289,7 @@ export class ReservationService {
       }
     }
 
-    return await prisma.$transaction(async (tx) => {
+    const txResult = await prisma.$transaction(async (tx) => {
       // 1. Concurrency row locking on parent rooms
       for (const rId of sortedRoomIds) {
         await tx.$queryRaw`SELECT id FROM rooms WHERE id = ${rId} FOR UPDATE`;
@@ -575,8 +576,31 @@ export class ReservationService {
         tx
       );
 
-      return reservation;
+      const primaryPhone =
+        reservation.guests?.find((g) => g.isPrimary)?.phone || reservation.guests?.[0]?.phone || null;
+
+      const notifResult = await NotificationService.enqueueReservationEvent(tx, {
+        eventType: isOnline ? 'RESERVATION_SUBMITTED' : 'RESERVATION_CONFIRMED',
+        reservationId: reservation.id,
+        bookingRef: reservation.bookingRef,
+        userId: reservation.userId,
+        hotelName: reservation.hotel?.name,
+        guestPhone: primaryPhone,
+        entitySubKey: isOnline ? 'submitted' : 'confirmed',
+        templateParams: {
+          accommodationAmount: Number(reservation.accommodationSubtotal),
+          currency: reservation.currency,
+        },
+      });
+
+      return {
+        reservation,
+        pendingSmsNotificationId: notifResult.smsNotificationId,
+      };
     });
+
+    await NotificationService.dispatchSmsById(txResult.pendingSmsNotificationId);
+    return txResult.reservation;
   }
 
   /**
@@ -811,13 +835,14 @@ export class ReservationService {
     ipAddress?: string,
     userAgent?: string
   ) {
-    return await withDbRetry(async () => {
+    const txResult = await withDbRetry(async () => {
       return await prisma.$transaction(async (tx) => {
         await tx.$queryRaw`SELECT id FROM reservations WHERE bookingRef = ${bookingRef} FOR UPDATE`;
 
         const reservation = await tx.reservation.findUnique({
           where: { bookingRef },
           include: {
+            hotel: { select: { name: true } },
             guests: true,
             payments: {
               select: { id: true, status: true },
@@ -904,14 +929,36 @@ export class ReservationService {
           tx
         );
 
+        const primaryPhone =
+          reservation.guests?.find((g) => g.isPrimary)?.phone || reservation.guests?.[0]?.phone || null;
+
+        const notifResult = await NotificationService.enqueueReservationEvent(tx, {
+          eventType: 'RESERVATION_CANCELLED',
+          reservationId: reservation.id,
+          bookingRef: reservation.bookingRef,
+          userId: reservation.userId,
+          hotelName: reservation.hotel?.name,
+          guestPhone: primaryPhone,
+          entitySubKey: 'cancelled',
+          templateParams: {
+            reason: input.cancellationReason,
+          },
+        });
+
         return {
-          ...updated,
-          refundPolicyNote: hasDirectPayment
-            ? 'Direct hotel payments are not automatically refunded. Please contact the hotel regarding payment settlement.'
-            : null,
+          cancelledReservation: {
+            ...updated,
+            refundPolicyNote: hasDirectPayment
+              ? 'Direct hotel payments are not automatically refunded. Please contact the hotel regarding payment settlement.'
+              : null,
+          },
+          pendingSmsNotificationId: notifResult.smsNotificationId,
         };
       });
     });
+
+    await NotificationService.dispatchSmsById(txResult.pendingSmsNotificationId);
+    return txResult.cancelledReservation;
   }
 
   /**
@@ -1104,11 +1151,12 @@ export class ReservationService {
       updateData.cancellationReason = input.cancellationReason;
     }
 
-    const updated = await prisma.$transaction(async (tx) => {
+    const txResult = await prisma.$transaction(async (tx) => {
       const result = await tx.reservation.update({
         where: { id: reservationId },
         data: updateData,
         include: {
+          hotel: { select: { name: true } },
           guests: true,
           allocations: true,
         },
@@ -1156,10 +1204,38 @@ export class ReservationService {
         tx
       );
 
-      return result;
+      const eventType =
+        targetStatus === ReservationStatus.CONFIRMED
+          ? 'RESERVATION_CONFIRMED'
+          : targetStatus === ReservationStatus.CANCELLED
+            ? 'RESERVATION_CANCELLED'
+            : 'RESERVATION_STATUS_CHANGED';
+
+      const primaryPhone =
+        result.guests?.find((g) => g.isPrimary)?.phone || result.guests?.[0]?.phone || null;
+
+      const notifResult = await NotificationService.enqueueReservationEvent(tx, {
+        eventType,
+        reservationId: result.id,
+        bookingRef: result.bookingRef,
+        userId: result.userId,
+        hotelName: result.hotel?.name,
+        guestPhone: primaryPhone,
+        entitySubKey: `status:${targetStatus}`,
+        templateParams: {
+          newStatus: targetStatus,
+          reason: input.rejectionReason || input.cancellationReason || null,
+        },
+      });
+
+      return {
+        result,
+        pendingSmsNotificationId: notifResult.smsNotificationId,
+      };
     });
 
-    return updated;
+    await NotificationService.dispatchSmsById(txResult.pendingSmsNotificationId);
+    return txResult.result;
   }
 
   /**
@@ -1238,7 +1314,10 @@ export class ReservationService {
       select: {
         id: true,
         bookingRef: true,
+        userId: true,
         expiresAt: true,
+        hotel: { select: { name: true } },
+        guests: { where: { isPrimary: true }, select: { phone: true } },
       },
     });
 
@@ -1247,6 +1326,7 @@ export class ReservationService {
     }
 
     const ids = expiredList.map((r) => r.id);
+    const pendingSmsIds: number[] = [];
 
     await prisma.$transaction(async (tx) => {
       await tx.reservation.updateMany({
@@ -1268,8 +1348,29 @@ export class ReservationService {
           },
           tx
         );
+
+        const notifResult = await NotificationService.enqueueReservationEvent(tx, {
+          eventType: 'RESERVATION_STATUS_CHANGED',
+          reservationId: item.id,
+          bookingRef: item.bookingRef,
+          userId: item.userId,
+          hotelName: item.hotel?.name,
+          guestPhone: item.guests?.[0]?.phone,
+          entitySubKey: 'status:EXPIRED',
+          templateParams: {
+            newStatus: ReservationStatus.EXPIRED,
+          },
+        });
+
+        if (notifResult.smsNotificationId) {
+          pendingSmsIds.push(notifResult.smsNotificationId);
+        }
       }
     });
+
+    for (const smsId of pendingSmsIds) {
+      await NotificationService.dispatchSmsById(smsId);
+    }
 
     return {
       sweptCount: ids.length,

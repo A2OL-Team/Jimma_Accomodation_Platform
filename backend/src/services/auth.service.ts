@@ -18,6 +18,8 @@ export interface SafeUserProfile {
   lastName: string | null;
   phone: string | null;
   locale: string;
+  smsNotificationsEnabled: boolean;
+  smsConsentAt: Date | null;
   hotelId?: number;
   permissions?: StaffPermission[];
   createdAt: Date;
@@ -41,10 +43,21 @@ export class AuthService {
       lastName: user.lastName,
       phone: user.phone,
       locale: user.locale,
+      smsNotificationsEnabled: user.smsNotificationsEnabled,
+      smsConsentAt: user.smsConsentAt,
       hotelId: user.hotelUser?.hotelId,
       permissions,
       createdAt: user.createdAt,
     };
+  }
+
+  static async getSafeProfile(userId: number): Promise<SafeUserProfile | null> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      include: { hotelUser: true },
+    });
+    if (!user || user.deletedAt !== null) return null;
+    return this.sanitizeUser(user);
   }
 
   /**

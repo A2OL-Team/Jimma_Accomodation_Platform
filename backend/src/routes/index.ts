@@ -12,6 +12,7 @@ import {
 import { paymentPublicRouter, hotelPaymentRouter } from './payment.routes';
 import { hotelCommissionRouter, adminCommissionRouter } from './commission.routes';
 import { adminReportingRouter, hotelReportingRouter } from './reporting.routes';
+import notificationRoutes from './notification.routes';
 import docsRoutes from './docs.routes';
 
 const router = Router();
@@ -32,5 +33,6 @@ router.use('/hotels', hotelReportingRouter);
 router.use('/availability', availabilityRouter);
 router.use('/reservations', reservationPublicRouter);
 router.use('/reservations', paymentPublicRouter);
+router.use('/notifications', notificationRoutes);
 
 export default router;

@@ -33,8 +33,15 @@ export const createApp = (): Express => {
     })
   );
 
-  // 3. Body & Cookie Parsing
-  app.use(express.json({ limit: '10mb' }));
+  // 3. Body & Cookie Parsing (capture rawBody for webhook HMAC-SHA256 verification)
+  app.use(
+    express.json({
+      limit: '10mb',
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: Buffer }).rawBody = buf;
+      },
+    })
+  );
   app.use(express.urlencoded({ extended: true, limit: '10mb' }));
   app.use(cookieParser());
 
@@ -49,13 +56,28 @@ export const createApp = (): Express => {
   // Static files for public uploaded images (hotel and room photos)
   app.use('/uploads', express.static(path.resolve(process.cwd(), 'uploads')));
 
-  // 4. Rate Limiting (100 requests per 15 minutes per IP, disabled in test)
+  // 4. Rate Limiting (disabled in test)
   if (env.NODE_ENV !== 'test') {
+    // Dedicated generous rate limit for inbound provider webhooks so legitimate bursts & retries are not blocked
+    const webhookLimiter = rateLimit({
+      windowMs: 15 * 60 * 1000,
+      limit: 1000,
+      standardHeaders: 'draft-8',
+      legacyHeaders: false,
+      message: {
+        success: false,
+        message: 'Too many webhook requests, please retry later.',
+        timestamp: new Date().toISOString(),
+      },
+    });
+    app.use('/api/notifications/webhooks', webhookLimiter);
+
     const limiter = rateLimit({
       windowMs: 15 * 60 * 1000,
       limit: 200,
       standardHeaders: 'draft-8',
       legacyHeaders: false,
+      skip: (req) => req.originalUrl.startsWith('/api/notifications/webhooks/'),
       message: {
         success: false,
         message: 'Too many requests from this IP, please try again later.',

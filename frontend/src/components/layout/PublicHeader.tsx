@@ -8,6 +8,7 @@ import { useLocale } from '@/i18n/LocaleContext';
 import { isHotelManager, isHotelStaff, isSuperAdmin } from '@/lib/permissions';
 import type { Locale } from '@/types/auth';
 import { Button } from '@/components/ui/Button';
+import { NotificationBell } from '@/components/layout/NotificationBell';
 
 export function PublicHeader() {
   const pathname = usePathname();
@@ -89,6 +90,7 @@ export function PublicHeader() {
 
           {isAuthenticated && user ? (
             <div className="flex items-center gap-2">
+              <NotificationBell />
               {dashboardHref && (
                 <Link
                   href={dashboardHref}
@@ -117,6 +119,8 @@ export function PublicHeader() {
           )}
         </div>
 
+        <div className="flex items-center gap-2 md:hidden">
+          {isAuthenticated && user && <NotificationBell />}
         <button
           type="button"
           onClick={() => setMobileMenuOpen((prev) => !prev)}
@@ -132,6 +136,7 @@ export function PublicHeader() {
             )}
           </svg>
         </button>
+        </div>
       </div>
 
       {mobileMenuOpen && (

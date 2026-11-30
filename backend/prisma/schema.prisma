@@ -155,6 +155,7 @@ enum NotificationChannel {
 
 enum NotificationStatus {
   PENDING
+  QUEUED
   SENT
   DELIVERED
   FAILED
@@ -184,8 +185,10 @@ model User {
   passwordHash    String?   @db.VarChar(255)
   firstName       String?   @db.VarChar(100)
   lastName        String?   @db.VarChar(100)
-  locale          Locale    @default(en)
-  isActive        Boolean   @default(true)
+  locale                  Locale    @default(en)
+  smsNotificationsEnabled Boolean   @default(false)
+  smsConsentAt            DateTime?
+  isActive                Boolean   @default(true)
   emailVerifiedAt DateTime?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
@@ -802,25 +805,48 @@ model PlatformFeeRecord {
 // =============================================================================
 
 model Notification {
-  id          Int               @id @default(autoincrement()) @db.UnsignedInt
-  userId      Int?              @db.UnsignedInt
-  reservationId Int?            @db.UnsignedInt
-  type        String            @db.VarChar(100)
-  channel     NotificationChannel
-  recipient   String            @db.VarChar(255)
-  subject     String?           @db.VarChar(255)
-  body        String            @db.Text
-  status      NotificationStatus @default(PENDING)
-  sentAt      DateTime?         @db.DateTime(3)
-  createdAt   DateTime          @default(now()) @db.DateTime(3)
+  id                Int                 @id @default(autoincrement()) @db.UnsignedInt
+  userId            Int?                @db.UnsignedInt
+  reservationId     Int?                @db.UnsignedInt
+  type              String              @db.VarChar(100)
+  channel           NotificationChannel
+  recipient         String              @db.VarChar(255)
+  subject           String?             @db.VarChar(255)
+  body              String              @db.Text
+  status            NotificationStatus  @default(PENDING)
+  readAt            DateTime?           @db.DateTime(3)
+  idempotencyKey    String?             @unique @db.VarChar(191)
+  providerMessageId String?             @db.VarChar(191)
+  providerRequestId String?             @db.VarChar(191)
+  providerStatus    String?             @db.VarChar(64)
+  errorMessage      String?             @db.VarChar(500)
+  retryCount        Int                 @default(0)
+  sentAt            DateTime?           @db.DateTime(3)
+  deliveredAt       DateTime?           @db.DateTime(3)
+  createdAt         DateTime            @default(now()) @db.DateTime(3)
 
-  user        User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
-  reservation Reservation?      @relation(fields: [reservationId], references: [id], onDelete: SetNull)
+  user              User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+  reservation       Reservation?        @relation(fields: [reservationId], references: [id], onDelete: SetNull)
 
   @@index([userId])
+  @@index([userId, channel, readAt])
   @@index([reservationId])
   @@index([status])
+  @@index([providerMessageId])
   @@map("notifications")
+}
+
+model SmsWebhookEvent {
+  id          Int      @id @default(autoincrement()) @db.UnsignedInt
+  provider    String   @db.VarChar(64)
+  eventId     String   @unique @db.VarChar(191)
+  eventType   String   @db.VarChar(100)
+  messageId   String?  @db.VarChar(191)
+  payload     Json?
+  processedAt DateTime @default(now()) @db.DateTime(3)
+
+  @@index([messageId])
+  @@map("sms_webhook_events")
 }
 
 model AuditLog {

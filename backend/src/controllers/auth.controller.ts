@@ -88,7 +88,8 @@ export class AuthController {
 
   static async getMe(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      ApiResponse.success(res, req.user, 'Current user profile');
+      const profile = await AuthService.getSafeProfile(req.user!.id);
+      ApiResponse.success(res, profile ?? req.user, 'Current user profile');
     } catch (error) {
       next(error);
     }

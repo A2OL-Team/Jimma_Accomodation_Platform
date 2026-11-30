@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { useLocale, type TranslationKey } from '@/i18n/LocaleContext';
 import { ApiClientError } from '@/lib/api-client';
+import { notificationApi } from '@/services/notification-api';
 import type { Locale, UserRole } from '@/types/auth';
 import { ProtectedRoute } from '@/components/auth/ProtectedRoute';
 import { PublicHeader } from '@/components/layout/PublicHeader';
@@ -25,7 +26,7 @@ function getRoleLabelKey(role: UserRole): TranslationKey {
 
 function AccountContent() {
   const router = useRouter();
-  const { user, updateProfile, changePassword } = useAuth();
+  const { user, updateProfile, changePassword, refreshSession } = useAuth();
   const { locale: currentLocale, setLocale, t } = useLocale();
 
   const [firstName, setFirstName] = useState(() => user?.firstName || '');
@@ -46,6 +47,16 @@ function AccountContent() {
   const [passwordErrors, setPasswordErrors] = useState<Record<string, string>>({});
   const [passwordSubmitError, setPasswordSubmitError] = useState<string | null>(null);
   const [updatingPassword, setUpdatingPassword] = useState(false);
+
+  const [smsEnabled, setSmsEnabled] = useState<boolean>(
+    () => Boolean(user?.smsNotificationsEnabled)
+  );
+  const [smsConsentAccepted, setSmsConsentAccepted] = useState<boolean>(
+    () => Boolean(user?.smsConsentAt)
+  );
+  const [savingNotifications, setSavingNotifications] = useState(false);
+  const [notificationPrefError, setNotificationPrefError] = useState<string | null>(null);
+  const [notificationPrefSuccess, setNotificationPrefSuccess] = useState(false);
 
   if (!user) return null;
 
@@ -140,6 +151,37 @@ function AccountContent() {
       }
     } finally {
       setUpdatingPassword(false);
+    }
+  };
+
+  const handleNotificationPrefSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (savingNotifications) return;
+
+    setNotificationPrefError(null);
+    setNotificationPrefSuccess(false);
+
+    if (smsEnabled && !smsConsentAccepted) {
+      setNotificationPrefError(t('notifications.errConsentRequired'));
+      return;
+    }
+
+    setSavingNotifications(true);
+    try {
+      await notificationApi.updateSmsPreference({
+        smsNotificationsEnabled: smsEnabled,
+        consentAccepted: smsEnabled ? smsConsentAccepted : undefined,
+      });
+      await refreshSession();
+      setNotificationPrefSuccess(true);
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setNotificationPrefError(err.message);
+      } else {
+        setNotificationPrefError(t('states.genericError'));
+      }
+    } finally {
+      setSavingNotifications(false);
     }
   };
 
@@ -291,6 +333,118 @@ function AccountContent() {
             <div className="flex justify-end">
               <Button type="submit" isLoading={updatingPassword} disabled={updatingPassword}>
                 {updatingPassword ? t('account.updatingPassword') : t('account.updatePasswordBtn')}
+              </Button>
+            </div>
+          </form>
+        </section>
+
+        <section
+          id="notifications"
+          className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm"
+        >
+          <h2 className="text-lg font-semibold text-zinc-900">
+            {t('notifications.preferencesTitle')}
+          </h2>
+          <p className="mt-1 text-sm text-zinc-600">
+            {t('notifications.preferencesSubtitle')}
+          </p>
+
+          <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-emerald-950">
+                  {t('notifications.inAppTitle')}
+                </p>
+                <p className="mt-0.5 text-xs text-emerald-800">
+                  {t('notifications.inAppDesc')}
+                </p>
+              </div>
+              <span className="shrink-0 rounded-full bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white">
+                {t('notifications.alwaysEnabled')}
+              </span>
+            </div>
+          </div>
+
+          {notificationPrefSuccess && (
+            <div
+              role="status"
+              className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
+            >
+              {t('notifications.prefUpdated')}
+            </div>
+          )}
+
+          {notificationPrefError && (
+            <div
+              role="alert"
+              className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"
+            >
+              {notificationPrefError}
+            </div>
+          )}
+
+          <form onSubmit={handleNotificationPrefSubmit} className="mt-5 space-y-4">
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-zinc-700">
+                  {t('notifications.registeredPhoneLabel')}:
+                </span>
+                <span className="font-mono font-semibold text-zinc-900">
+                  {user.phone || t('notifications.noPhoneSet')}
+                </span>
+              </div>
+              {!user.phone && (
+                <p className="mt-1.5 text-xs text-amber-700">
+                  {t('notifications.addPhoneHint')}
+                </p>
+              )}
+            </div>
+
+            <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-zinc-200 p-4 hover:bg-zinc-50">
+              <input
+                type="checkbox"
+                checked={smsEnabled}
+                onChange={(e) => {
+                  const checked = e.target.checked;
+                  setSmsEnabled(checked);
+                  if (!checked) {
+                    setNotificationPrefError(null);
+                  }
+                }}
+                className="mt-1 h-4 w-4 rounded border-zinc-300 text-emerald-700 focus:ring-emerald-600"
+              />
+              <div>
+                <span className="block text-sm font-semibold text-zinc-900">
+                  {t('notifications.smsToggleLabel')}
+                </span>
+                <span className="mt-0.5 block text-xs text-zinc-600">
+                  {t('notifications.smsToggleDesc')}
+                </span>
+              </div>
+            </label>
+
+            {smsEnabled && (
+              <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+                <input
+                  type="checkbox"
+                  checked={smsConsentAccepted}
+                  onChange={(e) => setSmsConsentAccepted(e.target.checked)}
+                  className="mt-1 h-4 w-4 rounded border-zinc-300 text-emerald-700 focus:ring-emerald-600"
+                />
+                <div>
+                  <span className="block text-sm font-semibold text-zinc-900">
+                    {t('notifications.smsConsentTitle')}
+                  </span>
+                  <span className="mt-0.5 block text-xs leading-relaxed text-zinc-700">
+                    {t('notifications.smsConsentDesc')}
+                  </span>
+                </div>
+              </label>
+            )}
+
+            <div className="flex justify-end">
+              <Button type="submit" isLoading={savingNotifications} disabled={savingNotifications}>
+                {savingNotifications ? t('notifications.savingPref') : t('notifications.savePrefBtn')}
               </Button>
             </div>
           </form>
