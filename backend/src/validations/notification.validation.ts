@@ -1,3 +1,4 @@
+import { Locale } from '@prisma/client';
 import { z } from 'zod';
 
 export const listNotificationsQuerySchema = z.object({
@@ -11,12 +12,30 @@ export const listNotificationsQuerySchema = z.object({
 
 export const updateSmsPreferenceSchema = z
   .object({
-    smsNotificationsEnabled: z.boolean(),
+    smsNotificationsEnabled: z.boolean().optional(),
     consentAccepted: z.boolean().optional(),
+    withdrawConsent: z.boolean().optional(),
+    notificationLocale: z.nativeEnum(Locale).optional(),
   })
   .strict()
   .superRefine((data, ctx) => {
-    if (data.smsNotificationsEnabled && data.consentAccepted !== true) {
+    const hasChange =
+      data.smsNotificationsEnabled !== undefined ||
+      data.withdrawConsent === true ||
+      data.notificationLocale !== undefined;
+
+    if (!hasChange) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: 'At least one notification preference field is required',
+      });
+    }
+
+    if (
+      data.smsNotificationsEnabled === true &&
+      data.withdrawConsent !== true &&
+      data.consentAccepted !== true
+    ) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['consentAccepted'],

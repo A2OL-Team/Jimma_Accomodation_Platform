@@ -33,8 +33,8 @@ router.get('/health', async (_req: Request, res: Response): Promise<void> => {
       uptime: process.uptime(),
     },
     isHealthy
-      ? 'Jimma Accommodation Platform API is healthy'
-      : 'Jimma Accommodation Platform API is experiencing degraded connectivity',
+      ? 'YOOYA API is healthy'
+      : 'YOOYA API is experiencing degraded connectivity',
     statusCode
   );
 });

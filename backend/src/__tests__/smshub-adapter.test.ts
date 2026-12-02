@@ -560,11 +560,19 @@ describe('Stage 27.1: NotificationService status mapping, lookup & no-resend gua
 
     vi.spyOn(prisma.notification, 'findUnique').mockResolvedValue({
       id: 901,
+      userId: 15,
       channel: NotificationChannel.SMS,
       status: NotificationStatus.PENDING,
       recipient: '+251911223344',
       body: 'Hello',
       providerMessageId: null,
+    } as any);
+    vi.spyOn(prisma.user, 'findUnique').mockResolvedValue({
+      id: 15,
+      smsNotificationsEnabled: true,
+      smsConsentAt: new Date(),
+      isActive: true,
+      deletedAt: null,
     } as any);
 
     const updateSpy = vi.spyOn(prisma.notification, 'update').mockResolvedValue({} as any);

@@ -38,7 +38,11 @@ export const notificationApi = {
     });
   },
 
+  getPreferences(): Promise<UpdateSmsPreferenceResponse> {
+    return apiClient.get<UpdateSmsPreferenceResponse>('/notifications/preferences');
+  },
+
   updateSmsPreference(payload: UpdateSmsPreferenceRequest): Promise<UpdateSmsPreferenceResponse> {
-    return apiClient.patch<UpdateSmsPreferenceResponse>('/notifications/preferences/sms', payload);
+    return apiClient.patch<UpdateSmsPreferenceResponse>('/notifications/preferences', payload);
   },
 };

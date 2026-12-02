@@ -21,6 +21,7 @@ export interface AuthUser {
   lastName?: string | null;
   phone?: string | null;
   locale?: Locale;
+  notificationLocale?: Locale;
   smsNotificationsEnabled?: boolean;
   smsConsentAt?: string | null;
   isActive?: boolean;

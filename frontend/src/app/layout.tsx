@@ -15,8 +15,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Jimma Accommodation Platform",
-  description: "Hotel and bed reservation platform for Jimma",
+  title: "YOOYA",
+  description: "YOOYA — Hotel and bed reservation platform for Jimma",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

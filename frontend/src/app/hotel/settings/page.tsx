@@ -13,6 +13,9 @@ import { Input } from '@/components/ui/Input';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
 import { Select } from '@/components/ui/Select';
 
+const ACCEPTED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+const MAX_IMAGE_SIZE = 5 * 1024 * 1024; // 5 MB
+
 export default function HotelSettingsPage() {
   const { user, hotelId } = useAuth();
   const { t } = useLocale();
@@ -23,6 +26,9 @@ export default function HotelSettingsPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
+  const [selectedImageName, setSelectedImageName] = useState<string | null>(null);
+  const [uploadingImage, setUploadingImage] = useState(false);
+  const [imageUploadError, setImageUploadError] = useState<string | null>(null);
 
   // Profile fields
   const [name, setName] = useState('');
@@ -43,6 +49,7 @@ export default function HotelSettingsPage() {
   const [accountName, setAccountName] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
   const [bankName, setBankName] = useState('');
+  const [paymentAccountError, setPaymentAccountError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     if (!hotelId || !isManager) return;
@@ -127,24 +134,60 @@ export default function HotelSettingsPage() {
 
   const handleUploadImage = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!hotelId || !file) return;
+    setImageUploadError(null);
+    if (!hotelId || !file) {
+      setSelectedImageName(null);
+      return;
+    }
+
+    setSelectedImageName(file.name);
+
+    if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
+      setImageUploadError(t('hotelPortal.errImageType'));
+      return;
+    }
+
+    if (file.size > MAX_IMAGE_SIZE) {
+      setImageUploadError(t('hotelPortal.errImageSize'));
+      return;
+    }
+
+    setUploadingImage(true);
     try {
       await hotelApi.uploadHotelImage(hotelId, file);
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('states.genericError'));
+      setImageUploadError(err instanceof Error ? err.message : t('states.genericError'));
+    } finally {
+      setUploadingImage(false);
     }
   };
 
   const handleCreateAccount = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!hotelId || !accountName.trim() || !accountNumber.trim()) return;
+    setPaymentAccountError(null);
+    if (!hotelId) return;
+
+    const trimmedName = accountName.trim();
+    const trimmedNumber = accountNumber.trim();
+    const trimmedBank = bankName.trim();
+
+    if (trimmedName.length < 2 || trimmedNumber.length < 2) {
+      setPaymentAccountError(t('hotelPortal.errAccountDetails'));
+      return;
+    }
+
+    if (provider === 'BANK_TRANSFER' && !trimmedBank) {
+      setPaymentAccountError(t('hotelPortal.errBankNameRequired'));
+      return;
+    }
+
     try {
       await hotelApi.createPaymentAccount(hotelId, {
         provider,
-        accountName: accountName.trim(),
-        accountNumber: accountNumber.trim(),
-        bankName: bankName.trim() || undefined,
+        accountName: trimmedName,
+        accountNumber: trimmedNumber,
+        bankName: provider === 'BANK_TRANSFER' ? trimmedBank : undefined,
         isActive: true,
       });
       setAccountName('');
@@ -152,7 +195,7 @@ export default function HotelSettingsPage() {
       setBankName('');
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('states.genericError'));
+      setPaymentAccountError(err instanceof Error ? err.message : t('states.genericError'));
     }
   };
 
@@ -234,7 +277,39 @@ export default function HotelSettingsPage() {
           {/* Images */}
           <section className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-semibold text-zinc-900">{t('hotelPortal.imagesSection')}</h2>
-            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handleUploadImage} className="text-sm" />
+            <div className="flex flex-col gap-1.5">
+              <span className="text-sm font-medium text-zinc-800">
+                {t('hotelPortal.uploadImageLabel')}
+              </span>
+              <div className="flex flex-wrap items-center gap-3 rounded-lg border border-zinc-300 bg-white px-3 py-2 focus-within:ring-2 focus-within:ring-emerald-600">
+                <label
+                  htmlFor="hotel-image-upload"
+                  className={`inline-flex cursor-pointer items-center rounded-md bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 transition-colors hover:bg-emerald-100 ${uploadingImage ? 'pointer-events-none opacity-60' : ''
+                    }`}
+                >
+                  {uploadingImage ? t('hotelPortal.uploadingImage') : t('hotelPortal.chooseImageBtn')}
+                </label>
+                <span className="min-w-0 flex-1 truncate text-sm text-zinc-600">
+                  {selectedImageName || t('hotelPortal.noImageSelected')}
+                </span>
+                <input
+                  id="hotel-image-upload"
+                  name="image"
+                  type="file"
+                  accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                  onChange={handleUploadImage}
+                  disabled={uploadingImage}
+                  className="sr-only"
+                />
+              </div>
+              {imageUploadError ? (
+                <p role="alert" className="text-xs text-red-600">
+                  {imageUploadError}
+                </p>
+              ) : (
+                <p className="text-xs text-zinc-500">{t('hotelPortal.imageUploadHint')}</p>
+              )}
+            </div>
             {hotel?.images && hotel.images.length > 0 && (
               <div className="grid gap-3 sm:grid-cols-3">
                 {hotel.images.map((img) => (
@@ -258,49 +333,102 @@ export default function HotelSettingsPage() {
           {/* Payment Accounts */}
           <section className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm">
             <h2 className="text-lg font-semibold text-zinc-900">{t('hotelPortal.paymentAccountsSection')}</h2>
+            {paymentAccountError && (
+              <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+                {paymentAccountError}
+              </p>
+            )}
             <form onSubmit={handleCreateAccount} className="grid gap-3 sm:grid-cols-4">
               <Select
                 name="provider"
                 label={t('hotelPortal.providerLabel')}
                 value={provider}
-                onChange={(e) => setProvider(e.target.value as HotelPaymentProvider)}
+                onChange={(e) => {
+                  const next = e.target.value as HotelPaymentProvider;
+                  setProvider(next);
+                  setPaymentAccountError(null);
+                  if (next !== 'BANK_TRANSFER') setBankName('');
+                }}
                 options={[
-                  { value: 'TELEBIRR', label: 'TELEBIRR' },
-                  { value: 'CBE_BIRR', label: 'CBE_BIRR' },
-                  { value: 'BANK_TRANSFER', label: 'BANK_TRANSFER' },
-                  { value: 'CASH', label: 'CASH' },
+                  { value: 'TELEBIRR', label: t('payment.methodTelebirr') },
+                  { value: 'CBE_BIRR', label: t('payment.methodCbeBirr') },
+                  { value: 'BANK_TRANSFER', label: t('payment.methodBankTransfer') },
+                  { value: 'CASH', label: t('payment.methodCash') },
                 ]}
               />
-              <Input name="accountName" label={t('hotelPortal.accountName')} value={accountName} onChange={(e) => setAccountName(e.target.value)} required />
-              <Input name="accountNumber" label={t('hotelPortal.accountNumber')} value={accountNumber} onChange={(e) => setAccountNumber(e.target.value)} required />
-              <Input name="bankName" label={t('hotelPortal.bankName')} value={bankName} onChange={(e) => setBankName(e.target.value)} />
+              <Input
+                name="accountName"
+                label={t('hotelPortal.accountName')}
+                value={accountName}
+                onChange={(e) => setAccountName(e.target.value)}
+                required
+              />
+              <Input
+                name="accountNumber"
+                label={
+                  provider === 'TELEBIRR'
+                    ? t('hotelPortal.telebirrNumberField')
+                    : provider === 'CBE_BIRR'
+                      ? t('hotelPortal.cbeBirrAccountField')
+                      : provider === 'BANK_TRANSFER'
+                        ? t('hotelPortal.bankAccountField')
+                        : t('hotelPortal.accountNumber')
+                }
+                value={accountNumber}
+                onChange={(e) => setAccountNumber(e.target.value)}
+                required
+              />
+              {provider === 'BANK_TRANSFER' && (
+                <Input
+                  name="bankName"
+                  label={t('hotelPortal.bankName')}
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  required
+                />
+              )}
               <div className="sm:col-span-4">
                 <Button type="submit">{t('hotelPortal.addPaymentAccount')}</Button>
               </div>
             </form>
 
-            <div className="space-y-2">
-              {accounts.map((acc) => (
-                <div key={acc.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 px-4 py-3 text-sm">
-                  <div>
-                    <span className="font-semibold">{acc.provider}</span> • {acc.accountName} ({acc.accountNumber})
-                    {acc.bankName ? ` — ${acc.bankName}` : ''}
+            {accounts.length === 0 ? (
+              <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                {t('hotelPortal.noPaymentAccounts')}
+              </p>
+            ) : (
+              <div className="space-y-2">
+                {accounts.map((acc) => (
+                  <div key={acc.id} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-zinc-200 px-4 py-3 text-sm">
+                    <div>
+                      <span className="font-semibold">
+                        {acc.provider === 'TELEBIRR'
+                          ? t('payment.methodTelebirr')
+                          : acc.provider === 'CBE_BIRR'
+                            ? t('payment.methodCbeBirr')
+                            : acc.provider === 'BANK_TRANSFER'
+                              ? t('payment.methodBankTransfer')
+                              : t('payment.methodCash')}
+                      </span>{' '}
+                      • {acc.accountName} (<span className="font-mono">{acc.accountNumber}</span>)
+                      {acc.bankName ? ` — ${acc.bankName}` : ''}
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={acc.isActive ? 'secondary' : 'primary'}
+                      onClick={() =>
+                        hotelId &&
+                        void hotelApi
+                          .updatePaymentAccount(hotelId, acc.id, { isActive: !acc.isActive })
+                          .then(loadData)
+                      }
+                    >
+                      {acc.isActive ? t('hotelPortal.deactivate') : t('hotelPortal.activate')}
+                    </Button>
                   </div>
-                  <Button
-                    size="sm"
-                    variant={acc.isActive ? 'secondary' : 'primary'}
-                    onClick={() =>
-                      hotelId &&
-                      void hotelApi
-                        .updatePaymentAccount(hotelId, acc.id, { isActive: !acc.isActive })
-                        .then(loadData)
-                    }
-                  >
-                    {acc.isActive ? t('hotelPortal.deactivate') : t('hotelPortal.activate')}
-                  </Button>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            )}
           </section>
         </>
       )}

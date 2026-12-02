@@ -9,6 +9,8 @@ import { ApiClientError } from '@/lib/api-client';
 import { getDefaultRouteForUser } from '@/lib/permissions';
 import { PublicHeader } from '@/components/layout/PublicHeader';
 import { PublicFooter } from '@/components/layout/PublicFooter';
+import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
@@ -104,6 +106,9 @@ export default function RegisterPage() {
         ) : (
           <div className="mx-auto max-w-md px-4 py-12 sm:px-6">
             <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
+              <div className="mb-3">
+                <BrandLogo className="h-9 w-auto rounded-md object-contain" priority alt={t('app.name')} />
+              </div>
               <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
                 {t('auth.registerTitle')}
               </h1>
@@ -197,6 +202,15 @@ export default function RegisterPage() {
                   {submitting ? t('auth.registering') : t('auth.registerBtn')}
                 </Button>
               </form>
+
+              <GoogleSignInButton
+                disabled={submitting}
+                onSuccess={(registeredUser) => {
+                  setSubmitError(null);
+                  router.replace(getDefaultRouteForUser(registeredUser));
+                }}
+                onError={(msg) => setSubmitError(msg)}
+              />
 
               <p className="mt-6 text-center text-sm text-zinc-600">
                 {t('auth.haveAccountPrompt')}{' '}

@@ -240,6 +240,7 @@ describe('Stage 26 Task 10: Guest Notification System (In-App + SMS)', () => {
       vi.spyOn(prisma.notification, 'findUnique')
         .mockResolvedValueOnce({
           id: 300,
+          userId: 101,
           channel: NotificationChannel.SMS,
           recipient: '+251911223344',
           body: 'Test SMS',
@@ -247,11 +248,19 @@ describe('Stage 26 Task 10: Guest Notification System (In-App + SMS)', () => {
         } as any)
         .mockResolvedValueOnce({
           id: 300,
+          userId: 101,
           channel: NotificationChannel.SMS,
           recipient: '+251911223344',
           body: 'Test SMS',
           status: NotificationStatus.SENT,
         } as any);
+      vi.spyOn(prisma.user, 'findUnique').mockResolvedValue({
+        id: 101,
+        smsNotificationsEnabled: true,
+        smsConsentAt: new Date(),
+        isActive: true,
+        deletedAt: null,
+      } as any);
       vi.spyOn(prisma.notification, 'update').mockImplementation(updateMock);
 
       await NotificationService.dispatchSmsById(300);
@@ -274,10 +283,18 @@ describe('Stage 26 Task 10: Guest Notification System (In-App + SMS)', () => {
 
       vi.spyOn(prisma.notification, 'findUnique').mockResolvedValue({
         id: 301,
+        userId: 101,
         channel: NotificationChannel.SMS,
         recipient: '+251911223344',
         body: 'Test SMS',
         status: NotificationStatus.PENDING,
+      } as any);
+      vi.spyOn(prisma.user, 'findUnique').mockResolvedValue({
+        id: 101,
+        smsNotificationsEnabled: true,
+        smsConsentAt: new Date(),
+        isActive: true,
+        deletedAt: null,
       } as any);
       vi.spyOn(prisma.notification, 'update').mockImplementation(updateMock);
 
@@ -299,6 +316,7 @@ describe('Stage 26 Task 10: Guest Notification System (In-App + SMS)', () => {
       vi.spyOn(prisma.notification, 'findUnique')
         .mockResolvedValueOnce({
           id: 301,
+          userId: 101,
           channel: NotificationChannel.SMS,
           recipient: '+251911223344',
           body: 'Test SMS',
@@ -389,10 +407,18 @@ describe('Stage 26 Task 10: Guest Notification System (In-App + SMS)', () => {
 
       vi.spyOn(prisma.notification, 'findUnique').mockResolvedValue({
         id: 502,
+        userId: 101,
         channel: NotificationChannel.SMS,
         recipient: '+251911223344',
         body: 'Approved',
         status: NotificationStatus.PENDING,
+      } as any);
+      vi.spyOn(prisma.user, 'findUnique').mockResolvedValue({
+        id: 101,
+        smsNotificationsEnabled: true,
+        smsConsentAt: new Date(),
+        isActive: true,
+        deletedAt: null,
       } as any);
       vi.spyOn(prisma.notification, 'update').mockResolvedValue({} as any);
 

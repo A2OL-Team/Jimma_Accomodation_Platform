@@ -1,5 +1,14 @@
 import type { RoomType, BedType } from './inventory';
+import type { HotelPaymentProvider } from './hotel';
 import type { PaymentMethod, PaymentStatus } from './payment';
+
+export interface PublicHotelPaymentAccount {
+  id: number;
+  provider: HotelPaymentProvider;
+  accountName: string;
+  accountNumber: string;
+  bankName: string | null;
+}
 
 export type AllocationMode = 'ENTIRE_ROOM' | 'BED';
 export type BookingType = 'ONLINE' | 'WALK_IN' | 'PHONE';
@@ -82,6 +91,7 @@ export interface Reservation {
     city: string;
     contactPhone: string | null;
     contactEmail: string | null;
+    paymentAccounts?: PublicHotelPaymentAccount[];
   };
   guests?: Array<{
     id: number;

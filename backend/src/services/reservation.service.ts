@@ -25,6 +25,25 @@ export function generateBookingRef(): string {
   return `JIMM-${ref}`;
 }
 
+const PUBLIC_RESERVATION_HOTEL_SELECT = {
+  id: true,
+  name: true,
+  city: true,
+  contactPhone: true,
+  contactEmail: true,
+  paymentAccounts: {
+    where: { isActive: true },
+    orderBy: { createdAt: 'asc' as const },
+    select: {
+      id: true,
+      provider: true,
+      accountName: true,
+      accountNumber: true,
+      bankName: true,
+    },
+  },
+} satisfies Prisma.HotelSelect;
+
 export class ReservationService {
   /**
    * Public Availability Search
@@ -542,13 +561,7 @@ export class ReservationService {
             },
           },
           hotel: {
-            select: {
-              id: true,
-              name: true,
-              city: true,
-              contactPhone: true,
-              contactEmail: true,
-            },
+            select: PUBLIC_RESERVATION_HOTEL_SELECT,
           },
         },
       });
@@ -667,13 +680,7 @@ export class ReservationService {
       where: { bookingRef },
       include: {
         hotel: {
-          select: {
-            id: true,
-            name: true,
-            city: true,
-            contactPhone: true,
-            contactEmail: true,
-          },
+          select: PUBLIC_RESERVATION_HOTEL_SELECT,
         },
         guests: {
           select: {
@@ -743,7 +750,7 @@ export class ReservationService {
       orderBy: { createdAt: 'desc' },
       include: {
         hotel: {
-          select: { id: true, name: true, city: true, contactPhone: true, contactEmail: true },
+          select: PUBLIC_RESERVATION_HOTEL_SELECT,
         },
         guests: {
           select: { id: true, firstName: true, lastName: true, email: true, phone: true, isPrimary: true },
@@ -790,7 +797,7 @@ export class ReservationService {
       },
       include: {
         hotel: {
-          select: { id: true, name: true, city: true, contactPhone: true, contactEmail: true },
+          select: PUBLIC_RESERVATION_HOTEL_SELECT,
         },
         guests: {
           select: { id: true, firstName: true, lastName: true, email: true, phone: true, isPrimary: true },

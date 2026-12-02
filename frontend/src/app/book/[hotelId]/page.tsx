@@ -509,9 +509,9 @@ function BookHotelContent() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-zinc-500">{t('booking.totalLabel')}</dt>
-                <dd className="font-bold text-zinc-900">
-                  {formatCurrency(createdReservation.totalAmount, createdReservation.currency)}
+                <dt className="text-xs text-zinc-500">{t('booking.amountGuestPays')}</dt>
+                <dd className="font-bold text-emerald-900">
+                  {formatCurrency(createdReservation.accommodationSubtotal, createdReservation.currency)}
                 </dd>
               </div>
             </dl>
@@ -527,6 +527,7 @@ function BookHotelContent() {
             hotelName={createdReservation.hotel?.name || hotelName}
             hotelContactPhone={createdReservation.hotel?.contactPhone ?? hotel.contactPhone}
             hotelContactEmail={createdReservation.hotel?.contactEmail ?? hotel.contactEmail}
+            paymentAccounts={createdReservation.hotel?.paymentAccounts ?? []}
             accommodationSubtotal={createdReservation.accommodationSubtotal}
             platformFeeAmount={createdReservation.platformFeeAmount}
             totalAmount={createdReservation.totalAmount}

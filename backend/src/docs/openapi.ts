@@ -64,7 +64,7 @@ const jsonCreated = (description: string, dataSchema: Record<string, unknown> = 
 export const openApiSpec = {
   openapi: '3.0.3',
   info: {
-    title: 'Jimma Accommodation Reservation Platform API',
+    title: 'YOOYA API',
     version: '1.0.0',
     description:
       'Backend REST API for multi-hotel room/bed reservations, direct hotel payment verification, platform commissions, tenant-isolated staff management, and reporting.',

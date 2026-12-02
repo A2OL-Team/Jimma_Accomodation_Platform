@@ -8,7 +8,7 @@ let server: Server | null = null;
 const startServer = (): void => {
   server = app.listen(env.PORT, () => {
     console.log(
-      `🚀 Jimma Accommodation Platform Backend started in [${env.NODE_ENV}] mode on port ${env.PORT}`
+      `🚀 YOOYA Backend started in [${env.NODE_ENV}] mode on port ${env.PORT}`
     );
   });
 };

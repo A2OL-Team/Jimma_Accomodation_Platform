@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from '@/context/AuthContext';
 import { useLocale, type TranslationKey } from '@/i18n/LocaleContext';
 import type { Locale } from '@/types/auth';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Button } from '@/components/ui/Button';
 
 interface NavItem {
@@ -39,6 +40,9 @@ export function AdminPortalShell({ children }: { children: React.ReactNode }) {
       {/* Desktop Sidebar */}
       <aside className="hidden w-64 shrink-0 flex-col border-r border-zinc-200 bg-white lg:flex">
         <div className="border-b border-zinc-200 px-5 py-4">
+          <Link href="/admin" className="mb-2 inline-block">
+            <BrandLogo className="h-7 w-auto rounded-md object-contain" alt={t('app.name')} />
+          </Link>
           <p className="text-sm font-bold text-emerald-900">{t('adminPortal.portalTitle')}</p>
           <p className="mt-0.5 text-xs text-zinc-500">{t('adminPortal.platformLabel')}</p>
         </div>
@@ -81,6 +85,7 @@ export function AdminPortalShell({ children }: { children: React.ReactNode }) {
           <aside className="relative z-10 flex w-64 flex-col bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-zinc-200 px-4 py-4">
               <div>
+                <BrandLogo className="mb-1.5 h-7 w-auto rounded-md object-contain" alt={t('app.name')} />
                 <p className="text-sm font-bold text-emerald-900">{t('adminPortal.portalTitle')}</p>
                 <p className="text-xs text-zinc-500">{t('adminPortal.platformLabel')}</p>
               </div>

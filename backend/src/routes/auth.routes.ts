@@ -26,6 +26,7 @@ const refreshRateLimiter = createRateLimiter({
 
 // Public authentication endpoints
 router.post('/login', loginRateLimiter, AuthController.login);
+router.post('/google', loginRateLimiter, AuthController.googleAuth);
 router.post('/refresh', refreshRateLimiter, AuthController.refresh);
 router.post('/logout', AuthController.logout);
 router.post('/register', registerRateLimiter, AuthController.register);

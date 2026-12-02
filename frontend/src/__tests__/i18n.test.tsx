@@ -36,13 +36,13 @@ describe('LocaleContext', () => {
     await waitFor(() => {
       expect(screen.getByTestId('locale').textContent).toBe('en');
     });
-    expect(screen.getByTestId('title').textContent).toBe('Jimma Accommodation Platform');
+    expect(screen.getByTestId('title').textContent).toBe('YOOYA');
 
     await act(async () => {
       screen.getByText('AM').click();
     });
     expect(screen.getByTestId('locale').textContent).toBe('am');
-    expect(screen.getByTestId('title').textContent).toBe('የጅማ ማረፊያ መድረክ');
+    expect(screen.getByTestId('title').textContent).toBe('YOOYA');
     expect(document.cookie).toContain('NEXT_LOCALE=am');
     expect(document.documentElement.lang).toBe('am');
 
@@ -50,7 +50,7 @@ describe('LocaleContext', () => {
       screen.getByText('OR').click();
     });
     expect(screen.getByTestId('locale').textContent).toBe('or');
-    expect(screen.getByTestId('title').textContent).toBe('Waltajjii Qabsiisa Mana Bultii Jimmaa');
+    expect(screen.getByTestId('title').textContent).toBe('YOOYA');
     expect(document.cookie).toContain('NEXT_LOCALE=or');
     expect(document.documentElement.lang).toBe('or');
   });

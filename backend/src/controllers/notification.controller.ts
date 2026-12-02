@@ -70,6 +70,19 @@ export class NotificationController {
     }
   }
 
+  static async getPreferences(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const result = await NotificationService.getNotificationPreferences(req.user!.id);
+      ApiResponse.success(res, result, 'Notification preferences retrieved');
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async updateSmsPreference(
     req: Request,
     res: Response,
@@ -83,7 +96,7 @@ export class NotificationController {
         req.ip,
         req.get('user-agent')
       );
-      ApiResponse.success(res, result, 'SMS notification preference updated');
+      ApiResponse.success(res, result, 'Notification preferences updated');
     } catch (error) {
       next(error);
     }

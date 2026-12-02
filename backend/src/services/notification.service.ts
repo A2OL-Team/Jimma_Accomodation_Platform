@@ -54,6 +54,7 @@ export class NotificationService {
       id: number;
       phone: string | null;
       locale: Locale;
+      notificationLocale: Locale;
       smsNotificationsEnabled: boolean;
       smsConsentAt: Date | null;
     } | null = null;
@@ -65,13 +66,16 @@ export class NotificationService {
           id: true,
           phone: true,
           locale: true,
+          notificationLocale: true,
           smsNotificationsEnabled: true,
           smsConsentAt: true,
         },
       });
     }
 
-    const effectiveLocale = userRecord?.locale || input.guestLocale || 'en';
+    const effectiveLocale = userRecord
+      ? userRecord.notificationLocale ?? Locale.en
+      : input.guestLocale || Locale.en;
     const rendered = renderNotificationTemplate(input.eventType, effectiveLocale, {
       bookingRef: input.bookingRef,
       hotelName: input.hotelName,
@@ -173,13 +177,46 @@ export class NotificationService {
         return;
       }
 
-      // Prevent duplicate dispatch if already queued/accepted/sent/delivered
+      // Prevent duplicate dispatch if already queued/accepted/sent/delivered/cancelled
       if (
         notif.status === NotificationStatus.QUEUED ||
         notif.status === NotificationStatus.SENT ||
         notif.status === NotificationStatus.DELIVERED ||
+        notif.status === NotificationStatus.CANCELLED ||
         Boolean(notif.providerMessageId)
       ) {
+        return;
+      }
+
+      // Re-verify live SMS consent immediately before contacting the provider
+      const currentUser = notif.userId
+        ? await prisma.user.findUnique({
+            where: { id: notif.userId },
+            select: {
+              id: true,
+              smsNotificationsEnabled: true,
+              smsConsentAt: true,
+              isActive: true,
+              deletedAt: true,
+            },
+          })
+        : null;
+
+      if (
+        !currentUser ||
+        currentUser.deletedAt !== null ||
+        !currentUser.isActive ||
+        currentUser.smsNotificationsEnabled !== true ||
+        currentUser.smsConsentAt === null
+      ) {
+        await prisma.notification.update({
+          where: { id: notif.id },
+          data: {
+            status: NotificationStatus.CANCELLED,
+            providerStatus: 'cancelled_by_opt_out',
+            errorMessage: 'SMS cancelled: user has not granted or has withdrawn SMS consent',
+          },
+        });
         return;
       }
 
@@ -702,7 +739,38 @@ export class NotificationService {
   }
 
   /**
-   * Updates the authenticated user's SMS notification preference & consent.
+   * Returns the authenticated user's notification preferences.
+   */
+  static async getNotificationPreferences(userId: number) {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        phone: true,
+        notificationLocale: true,
+        smsNotificationsEnabled: true,
+        smsConsentAt: true,
+        deletedAt: true,
+      },
+    });
+
+    if (!user || user.deletedAt !== null) {
+      throw new AppError('User account not found', 404);
+    }
+
+    return {
+      inAppEnabled: true as const,
+      smsNotificationsEnabled: user.smsNotificationsEnabled,
+      smsConsentAt: user.smsConsentAt,
+      notificationLocale: user.notificationLocale ?? Locale.en,
+      hasValidEthiopianPhone: normalizeEthiopianPhone(user.phone) !== null,
+      phoneMasked: maskPhoneNumber(user.phone),
+    };
+  }
+
+  /**
+   * Updates the authenticated user's notification preferences, SMS consent,
+   * consent withdrawal, and independent notification language.
    */
   static async updateSmsPreference(
     userId: number,
@@ -715,6 +783,7 @@ export class NotificationService {
       select: {
         id: true,
         phone: true,
+        notificationLocale: true,
         smsNotificationsEnabled: true,
         smsConsentAt: true,
         deletedAt: true,
@@ -725,8 +794,45 @@ export class NotificationService {
       throw new AppError('User account not found', 404);
     }
 
-    const nextEnabled = input.smsNotificationsEnabled;
-    const nextConsentAt = nextEnabled ? new Date() : existing.smsConsentAt;
+    const isExplicitWithdraw = input.withdrawConsent === true;
+    const isDisablingSms = input.smsNotificationsEnabled === false;
+    const isEnablingSms = input.smsNotificationsEnabled === true && !isExplicitWithdraw;
+
+    if (isEnablingSms) {
+      if (input.consentAccepted !== true) {
+        throw new AppError(
+          'Explicit SMS consent is required to enable SMS notifications',
+          400
+        );
+      }
+      if (!normalizeEthiopianPhone(existing.phone)) {
+        throw new AppError(
+          'A valid Ethiopian phone number is required to enable SMS notifications',
+          400
+        );
+      }
+    }
+
+    const nextEnabled =
+      isExplicitWithdraw || isDisablingSms
+        ? false
+        : isEnablingSms
+          ? true
+          : existing.smsNotificationsEnabled;
+
+    const nextConsentAt =
+      isExplicitWithdraw || isDisablingSms
+        ? null
+        : isEnablingSms
+          ? new Date()
+          : existing.smsConsentAt;
+
+    const nextNotificationLocale =
+      input.notificationLocale ?? existing.notificationLocale ?? Locale.en;
+
+    const consentWasCleared =
+      (isExplicitWithdraw || isDisablingSms) &&
+      (existing.smsConsentAt !== null || existing.smsNotificationsEnabled);
 
     const updated = await prisma.$transaction(async (tx) => {
       const user = await tx.user.update({
@@ -734,26 +840,51 @@ export class NotificationService {
         data: {
           smsNotificationsEnabled: nextEnabled,
           smsConsentAt: nextConsentAt,
+          notificationLocale: nextNotificationLocale,
         },
         select: {
           id: true,
           phone: true,
+          notificationLocale: true,
           smsNotificationsEnabled: true,
           smsConsentAt: true,
         },
       });
 
+      // Immediately cancel any unsent/failed queued SMS if user disables SMS or withdraws consent
+      if (!nextEnabled || nextConsentAt === null) {
+        await tx.notification.updateMany({
+          where: {
+            userId,
+            channel: NotificationChannel.SMS,
+            status: { in: [NotificationStatus.PENDING, NotificationStatus.FAILED] },
+          },
+          data: {
+            status: NotificationStatus.CANCELLED,
+            providerStatus: 'cancelled_by_opt_out',
+            errorMessage: 'SMS cancelled: user disabled SMS notifications or withdrew consent',
+          },
+        });
+      }
+
       await AuditService.record(
         {
           userId,
-          action: 'user.sms_preference_updated',
+          action: isExplicitWithdraw
+            ? 'user.sms_consent_withdrawn'
+            : 'user.sms_preference_updated',
           entityType: 'User',
           entityId: userId,
           oldValues: {
             smsNotificationsEnabled: existing.smsNotificationsEnabled,
+            smsConsentAt: existing.smsConsentAt,
+            notificationLocale: existing.notificationLocale,
           },
           newValues: {
             smsNotificationsEnabled: user.smsNotificationsEnabled,
+            smsConsentAt: user.smsConsentAt,
+            notificationLocale: user.notificationLocale,
+            consentWithdrawn: consentWasCleared,
           },
           ipAddress,
           userAgent,
@@ -765,8 +896,10 @@ export class NotificationService {
     });
 
     return {
+      inAppEnabled: true as const,
       smsNotificationsEnabled: updated.smsNotificationsEnabled,
       smsConsentAt: updated.smsConsentAt,
+      notificationLocale: updated.notificationLocale,
       hasValidEthiopianPhone: normalizeEthiopianPhone(updated.phone) !== null,
       phoneMasked: maskPhoneNumber(updated.phone),
     };

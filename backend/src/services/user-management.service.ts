@@ -20,6 +20,7 @@ export interface ManagedUserProfile {
   lastName: string | null;
   phone: string | null;
   locale: string;
+  notificationLocale: string;
   smsNotificationsEnabled: boolean;
   smsConsentAt: Date | null;
   isActive: boolean;
@@ -47,6 +48,7 @@ export class UserManagementService {
       lastName: user.lastName,
       phone: user.phone,
       locale: user.locale,
+      notificationLocale: user.notificationLocale,
       smsNotificationsEnabled: user.smsNotificationsEnabled,
       smsConsentAt: user.smsConsentAt,
       isActive: user.isActive,

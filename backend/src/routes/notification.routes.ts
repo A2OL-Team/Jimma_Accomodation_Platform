@@ -14,6 +14,8 @@ router.use(authenticate);
 router.get('/', NotificationController.listMyNotifications);
 router.get('/unread-count', NotificationController.getUnreadCount);
 router.get('/sms-status', NotificationController.getMySmsStatuses);
+router.get('/preferences', NotificationController.getPreferences);
+router.patch('/preferences', NotificationController.updateSmsPreference);
 router.get('/:id/sms-status', NotificationController.refreshSmsStatus);
 router.patch('/preferences/sms', NotificationController.updateSmsPreference);
 router.patch('/:id/read', NotificationController.markAsRead);

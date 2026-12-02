@@ -1,6 +1,8 @@
 import bcrypt from 'bcryptjs';
+import { OAuth2Client } from 'google-auth-library';
 import { UserRole, StaffPermission, User, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { env } from '../config/env';
 import { TokenUtil } from '../utils/token.util';
 import {
   LoginInput,
@@ -18,6 +20,7 @@ export interface SafeUserProfile {
   lastName: string | null;
   phone: string | null;
   locale: string;
+  notificationLocale: string;
   smsNotificationsEnabled: boolean;
   smsConsentAt: Date | null;
   hotelId?: number;
@@ -43,6 +46,7 @@ export class AuthService {
       lastName: user.lastName,
       phone: user.phone,
       locale: user.locale,
+      notificationLocale: user.notificationLocale,
       smsNotificationsEnabled: user.smsNotificationsEnabled,
       smsConsentAt: user.smsConsentAt,
       hotelId: user.hotelUser?.hotelId,
@@ -92,6 +96,188 @@ export class AuthService {
     const isMatch = await bcrypt.compare(input.password, user.passwordHash);
     if (!isMatch) {
       throw invalidCredentialsError;
+    }
+
+    const tokens = TokenUtil.generateTokens({
+      userId: user.id,
+      uuid: user.uuid,
+      role: user.role,
+    });
+
+    const tokenHash = TokenUtil.hashToken(tokens.refreshToken);
+    const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
+
+    await prisma.refreshToken.create({
+      data: {
+        tokenHash,
+        userId: user.id,
+        expiresAt,
+      },
+    });
+
+    return {
+      user: this.sanitizeUser(user),
+      tokens,
+    };
+  }
+
+  private static createHttpError(message: string, statusCode: number): Error {
+    const err = new Error(message);
+    (err as { statusCode?: number }).statusCode = statusCode;
+    return err;
+  }
+
+  /**
+   * Authenticates or registers a GUEST user using a verified Google ID token.
+   * Privileged roles (SUPER_ADMIN, HOTEL_MANAGER, HOTEL_STAFF) are strictly blocked.
+   */
+  static async googleAuth(idToken: string) {
+    const clientId = env.GOOGLE_CLIENT_ID?.trim();
+    if (!clientId) {
+      throw this.createHttpError('Google Sign-In is not configured', 503);
+    }
+
+    const oauthClient = new OAuth2Client(clientId);
+    let payload;
+    try {
+      const ticket = await oauthClient.verifyIdToken({
+        idToken,
+        audience: clientId,
+      });
+      payload = ticket.getPayload();
+    } catch {
+      throw this.createHttpError('Invalid or expired Google ID token', 401);
+    }
+
+    if (!payload || !payload.sub || !payload.email) {
+      throw this.createHttpError('Invalid or expired Google ID token', 401);
+    }
+
+    const validIssuers = new Set(['accounts.google.com', 'https://accounts.google.com']);
+    if (!payload.iss || !validIssuers.has(payload.iss)) {
+      throw this.createHttpError('Invalid Google token issuer', 401);
+    }
+
+    if (payload.aud && payload.aud !== clientId) {
+      throw this.createHttpError('Invalid Google token audience', 401);
+    }
+
+    if (typeof payload.exp === 'number' && payload.exp * 1000 <= Date.now()) {
+      throw this.createHttpError('Google ID token has expired', 401);
+    }
+
+    if (payload.email_verified !== true) {
+      throw this.createHttpError('Google account email is not verified', 401);
+    }
+
+    const googleId = payload.sub;
+    const email = payload.email.trim().toLowerCase();
+    const givenName = payload.given_name?.trim() || null;
+    const familyName = payload.family_name?.trim() || null;
+
+    type UserWithHotel = Prisma.UserGetPayload<{ include: { hotelUser: true } }>;
+
+    const validateAndLinkExistingUser = async (
+      existing: UserWithHotel
+    ): Promise<UserWithHotel> => {
+      if (existing.deletedAt !== null) {
+        throw this.createHttpError('Account has been deactivated', 401);
+      }
+
+      if (!existing.isActive) {
+        throw this.createHttpError('Account is currently disabled', 401);
+      }
+
+      if (existing.role !== UserRole.GUEST) {
+        throw this.createHttpError(
+          'Google Sign-In is only available for guest accounts',
+          403
+        );
+      }
+
+      if (!existing.googleId) {
+        throw this.createHttpError(
+          'An account with this email already exists. Please sign in with your password and link your Google account explicitly.',
+          409
+        );
+      }
+
+      if (existing.googleId !== googleId) {
+        throw this.createHttpError(
+          'This email is already linked to another Google account',
+          409
+        );
+      }
+
+      const needsUpdate =
+        !existing.emailVerifiedAt ||
+        (!existing.firstName && givenName) ||
+        (!existing.lastName && familyName);
+
+      if (!needsUpdate) {
+        return existing;
+      }
+
+      return prisma.user.update({
+        where: { id: existing.id },
+        data: {
+          emailVerifiedAt: existing.emailVerifiedAt ?? new Date(),
+          firstName: existing.firstName ?? givenName,
+          lastName: existing.lastName ?? familyName,
+        },
+        include: { hotelUser: true },
+      });
+    };
+
+    const foundUser =
+      (await prisma.user.findUnique({
+        where: { googleId },
+        include: { hotelUser: true },
+      })) ??
+      (await prisma.user.findUnique({
+        where: { email },
+        include: { hotelUser: true },
+      }));
+
+    let user: UserWithHotel;
+
+    if (foundUser) {
+      user = await validateAndLinkExistingUser(foundUser);
+    } else {
+      try {
+        user = await prisma.user.create({
+          data: {
+            email,
+            googleId,
+            passwordHash: null,
+            firstName: givenName,
+            lastName: familyName,
+            role: UserRole.GUEST,
+            isActive: true,
+            emailVerifiedAt: new Date(),
+          },
+          include: { hotelUser: true },
+        });
+      } catch (err) {
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          const racedUser =
+            (await prisma.user.findUnique({
+              where: { googleId },
+              include: { hotelUser: true },
+            })) ??
+            (await prisma.user.findUnique({
+              where: { email },
+              include: { hotelUser: true },
+            }));
+
+          if (!racedUser) {
+            throw err;
+          }
+          user = await validateAndLinkExistingUser(racedUser);
+        } else {
+          throw err;
+        }
+      }
     }
 
     const tokens = TokenUtil.generateTokens({

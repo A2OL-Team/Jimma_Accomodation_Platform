@@ -38,13 +38,17 @@ export interface SmsDeliveryStatusItem {
 }
 
 export interface UpdateSmsPreferenceRequest {
-  smsNotificationsEnabled: boolean;
+  smsNotificationsEnabled?: boolean;
   consentAccepted?: boolean;
+  withdrawConsent?: boolean;
+  notificationLocale?: 'en' | 'am' | 'or';
 }
 
 export interface UpdateSmsPreferenceResponse {
+  inAppEnabled?: boolean;
   smsNotificationsEnabled: boolean;
   smsConsentAt: string | null;
+  notificationLocale: 'en' | 'am' | 'or';
   hasValidEthiopianPhone: boolean;
   phoneMasked: string | null;
 }

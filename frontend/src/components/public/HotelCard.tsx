@@ -29,17 +29,17 @@ export function HotelCard({ hotel, availability, checkIn, checkOut }: HotelCardP
 
   const lowestNightlyRate = availability
     ? availability.rooms.reduce<number | null>((min, room) => {
-        const roomCandidates: number[] = [];
-        if (room.entireRoomAvailable) {
-          roomCandidates.push(room.basePricePerNight);
-        }
-        for (const bed of room.availableBeds) {
-          roomCandidates.push(bed.pricePerNight);
-        }
-        if (roomCandidates.length === 0) return min;
-        const roomMin = Math.min(...roomCandidates);
-        return min === null ? roomMin : Math.min(min, roomMin);
-      }, null)
+      const roomCandidates: number[] = [];
+      if (room.entireRoomAvailable) {
+        roomCandidates.push(room.basePricePerNight);
+      }
+      for (const bed of room.availableBeds) {
+        roomCandidates.push(bed.pricePerNight);
+      }
+      if (roomCandidates.length === 0) return min;
+      const roomMin = Math.min(...roomCandidates);
+      return min === null ? roomMin : Math.min(min, roomMin);
+    }, null)
     : null;
 
   const query = new URLSearchParams();
@@ -48,15 +48,15 @@ export function HotelCard({ hotel, availability, checkIn, checkOut }: HotelCardP
   const href = query.toString() ? `/hotels/${hotel.id}?${query.toString()}` : `/hotels/${hotel.id}`;
 
   return (
-    <article className="flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-warm-cream shadow-sm transition-shadow hover:shadow-md">
-      <div className="relative aspect-[16/10] w-full bg-zinc-100">
+    <article className="group flex flex-col overflow-hidden rounded-2xl border border-zinc-200 bg-warm-cream shadow-sm transition-all duration-300 ease-out hover:-translate-y-1 hover:border-emerald-300 hover:shadow-lg motion-reduce:transition-none motion-reduce:transform-none">
+      <div className="relative aspect-[16/10] w-full overflow-hidden bg-zinc-100">
         {coverUrl && !imgError ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
             src={coverUrl}
             alt={name}
             onError={() => setImgError(true)}
-            className="h-full w-full object-cover"
+            className="h-full w-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:transform-none"
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-warm-cream text-xs font-medium text-zinc-500">
@@ -65,7 +65,7 @@ export function HotelCard({ hotel, availability, checkIn, checkOut }: HotelCardP
         )}
         {hotel.starRating !== null && hotel.starRating > 0 && (
           <span className="absolute top-3 right-3 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-zinc-900 shadow-sm">
-            {hotel.starRating} ★
+            {hotel.starRating} <span className="text-coffee-red" aria-hidden="true">⭐</span>
           </span>
         )}
       </div>
@@ -101,7 +101,7 @@ export function HotelCard({ hotel, availability, checkIn, checkOut }: HotelCardP
 
           <Link
             href={href}
-            className="inline-flex w-full items-center justify-center rounded-lg bg-coffee-red px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-coffee-red/90 focus:outline-none focus:ring-2 focus:ring-coffee-red focus:ring-offset-2"
+            className="inline-flex w-full items-center justify-center rounded-lg bg-coffee-red px-4 py-2 text-sm font-medium text-white transition-all duration-200 ease-out hover:bg-coffee-red/90 hover:shadow-sm active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-coffee-red focus-visible:ring-offset-2 motion-reduce:transition-none motion-reduce:transform-none"
           >
             {t('actions.viewDetails')}
           </Link>

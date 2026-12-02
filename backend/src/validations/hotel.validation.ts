@@ -45,9 +45,9 @@ export const hotelTranslationSchema = z.object({
 export const hotelPaymentAccountSchema = z
   .object({
     provider: z.nativeEnum(HotelPaymentProvider),
-    accountName: z.string().min(2, 'Account name must be at least 2 characters'),
-    accountNumber: z.string().min(2, 'Account number is required'),
-    bankName: z.string().optional(),
+    accountName: z.string().trim().min(2, 'Account name must be at least 2 characters'),
+    accountNumber: z.string().trim().min(2, 'Account number is required'),
+    bankName: z.string().trim().optional(),
     isActive: z.boolean().optional().default(true),
   })
   .refine(

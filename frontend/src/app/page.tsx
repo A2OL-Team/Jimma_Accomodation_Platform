@@ -171,7 +171,7 @@ export default function HomePage() {
                 <Button
                   type="submit"
                   size="lg"
-                  className="w-full bg-coffee-red text-white hover:bg-coffee-red/90 sm:w-auto"
+                  className="w-full bg-coffee-red text-white hover:-translate-y-0.5 hover:bg-coffee-red/90 hover:shadow-md focus-visible:ring-coffee-red sm:w-auto"
                 >
                   {t('home.searchCta')}
                 </Button>
@@ -191,9 +191,15 @@ export default function HomePage() {
             </div>
             <Link
               href="/hotels"
-              className="text-sm font-semibold text-emerald-700 hover:text-emerald-800"
+              className="group inline-flex items-center gap-1 rounded-md px-1 py-0.5 text-sm font-semibold text-emerald-700 transition-colors duration-200 hover:text-emerald-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2 motion-reduce:transition-none"
             >
-              {t('home.viewAllHotels')} →
+              {t('home.viewAllHotels')}{' '}
+              <span
+                aria-hidden="true"
+                className="inline-block transition-transform duration-200 group-hover:translate-x-1 motion-reduce:transition-none motion-reduce:transform-none"
+              >
+                →
+              </span>
             </Link>
           </div>
 
@@ -237,7 +243,7 @@ export default function HomePage() {
               ].map((step) => (
                 <div
                   key={step.title}
-                  className="rounded-2xl border border-zinc-200 bg-zinc-50 p-6"
+                  className="rounded-2xl border border-zinc-200 bg-zinc-50 p-6 transition-all duration-200 ease-out hover:-translate-y-1 hover:border-emerald-300 hover:shadow-md motion-reduce:transition-none motion-reduce:transform-none"
                 >
                   <h3 className="text-base font-semibold text-emerald-900">{step.title}</h3>
                   <p className="mt-2 text-sm leading-relaxed text-zinc-600">{step.desc}</p>
@@ -255,15 +261,96 @@ export default function HomePage() {
 
           <div className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
             {[
-              { title: t('home.benefit1Title'), desc: t('home.benefit1Desc') },
-              { title: t('home.benefit2Title'), desc: t('home.benefit2Desc') },
-              { title: t('home.benefit3Title'), desc: t('home.benefit3Desc') },
-              { title: t('home.benefit4Title'), desc: t('home.benefit4Desc') },
+              {
+                title: t('home.benefit1Title'),
+                desc: t('home.benefit1Desc'),
+                icon: (
+                  <svg
+                    className="h-5 w-5"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M8 2v4" />
+                    <path d="M16 2v4" />
+                    <rect width="18" height="18" x="3" y="4" rx="2" />
+                    <path d="M3 10h18" />
+                    <path d="m9 16 2 2 4-4" />
+                  </svg>
+                ),
+              },
+              {
+                title: t('home.benefit2Title'),
+                desc: t('home.benefit2Desc'),
+                icon: (
+                  <svg
+                    className="h-5 w-5"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M2 4v16" />
+                    <path d="M2 8h18a2 2 0 0 1 2 2v10" />
+                    <path d="M2 17h20" />
+                    <path d="M6 8v9" />
+                  </svg>
+                ),
+              },
+              {
+                title: t('home.benefit3Title'),
+                desc: t('home.benefit3Desc'),
+                icon: (
+                  <svg
+                    className="h-5 w-5"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect width="20" height="14" x="2" y="5" rx="2" />
+                    <line x1="2" x2="22" y1="10" y2="10" />
+                  </svg>
+                ),
+              },
+              {
+                title: t('home.benefit4Title'),
+                desc: t('home.benefit4Desc'),
+                icon: (
+                  <svg
+                    className="h-5 w-5"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" />
+                    <path d="M2 12h20" />
+                  </svg>
+                ),
+              },
             ].map((benefit) => (
               <div
                 key={benefit.title}
-                className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm"
+                className="group rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm transition-all duration-300 ease-out hover:-translate-y-1.5 hover:scale-[1.015] hover:border-emerald-300 hover:shadow-lg motion-reduce:transition-none motion-reduce:transform-none"
               >
+                <div className="mb-4 inline-flex h-11 w-11 items-center justify-center rounded-xl bg-forest-green/10 text-emerald-800 transition-all duration-300 ease-out group-hover:scale-105 group-hover:bg-forest-green/15 motion-reduce:transition-none motion-reduce:transform-none">
+                  {benefit.icon}
+                </div>
                 <h3 className="text-base font-semibold text-zinc-900">{benefit.title}</h3>
                 <p className="mt-2 text-sm leading-relaxed text-zinc-600">{benefit.desc}</p>
               </div>
@@ -283,7 +370,7 @@ export default function HomePage() {
               </div>
               <Link
                 href="/hotels"
-                className="inline-flex shrink-0 items-center justify-center rounded-xl bg-white px-6 py-3 text-sm font-semibold text-emerald-900 shadow-sm hover:bg-emerald-50"
+                className="inline-flex shrink-0 items-center justify-center rounded-xl bg-white px-6 py-3 text-sm font-semibold text-emerald-900 shadow-sm transition-all duration-200 ease-out hover:-translate-y-0.5 hover:scale-[1.02] hover:bg-emerald-50 hover:shadow-md active:scale-[0.98] focus:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-emerald-900 motion-reduce:transition-none motion-reduce:transform-none"
               >
                 {t('home.eventsCta')}
               </Link>

@@ -159,6 +159,7 @@ enum NotificationStatus {
   SENT
   DELIVERED
   FAILED
+  CANCELLED
 }
 
 enum IdDocumentType {
@@ -181,11 +182,13 @@ model User {
   uuid            String    @unique @default(uuid()) @db.Char(36)
   role            UserRole  @default(GUEST)
   email           String?   @unique @db.VarChar(191)
+  googleId        String?   @unique @db.VarChar(191)
   phone           String?   @db.VarChar(32)
   passwordHash    String?   @db.VarChar(255)
   firstName       String?   @db.VarChar(100)
   lastName        String?   @db.VarChar(100)
   locale                  Locale    @default(en)
+  notificationLocale      Locale    @default(en)
   smsNotificationsEnabled Boolean   @default(false)
   smsConsentAt            DateTime?
   isActive                Boolean   @default(true)

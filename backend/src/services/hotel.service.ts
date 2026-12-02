@@ -463,11 +463,11 @@ export class HotelService {
       data: {
         hotelId,
         provider: input.provider,
-        accountName: input.accountName,
-        accountNumber: input.accountNumber,
+        accountName: input.accountName.trim(),
+        accountNumber: input.accountNumber.trim(),
         bankName:
           input.provider === HotelPaymentProvider.BANK_TRANSFER
-            ? input.bankName
+            ? input.bankName?.trim() || null
             : null,
         isActive: input.isActive ?? true,
       },
@@ -489,12 +489,29 @@ export class HotelService {
       throw err;
     }
 
+    const nextProvider = input.provider ?? existing.provider;
+    const nextBankName =
+      nextProvider === HotelPaymentProvider.BANK_TRANSFER
+        ? input.bankName !== undefined
+          ? input.bankName.trim()
+          : existing.bankName
+        : null;
+
+    if (
+      nextProvider === HotelPaymentProvider.BANK_TRANSFER &&
+      (!nextBankName || nextBankName.trim().length === 0)
+    ) {
+      const err = new Error('Bank name is required when provider is BANK_TRANSFER');
+      (err as { statusCode?: number }).statusCode = 400;
+      throw err;
+    }
+
     return prisma.hotelPaymentAccount.update({
       where: { id: accountId },
       data: {
-        accountName: input.accountName,
-        accountNumber: input.accountNumber,
-        bankName: input.bankName,
+        accountName: input.accountName?.trim(),
+        accountNumber: input.accountNumber?.trim(),
+        bankName: nextBankName,
         isActive: input.isActive,
       },
     });

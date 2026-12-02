@@ -54,9 +54,13 @@ function AccountContent() {
   const [smsConsentAccepted, setSmsConsentAccepted] = useState<boolean>(
     () => Boolean(user?.smsConsentAt)
   );
+  const [notificationLocale, setNotificationLocale] = useState<Locale>(
+    () => user?.notificationLocale || 'en'
+  );
   const [savingNotifications, setSavingNotifications] = useState(false);
+  const [withdrawingConsent, setWithdrawingConsent] = useState(false);
   const [notificationPrefError, setNotificationPrefError] = useState<string | null>(null);
-  const [notificationPrefSuccess, setNotificationPrefSuccess] = useState(false);
+  const [notificationPrefSuccess, setNotificationPrefSuccess] = useState<string | null>(null);
 
   if (!user) return null;
 
@@ -156,10 +160,15 @@ function AccountContent() {
 
   const handleNotificationPrefSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (savingNotifications) return;
+    if (savingNotifications || withdrawingConsent) return;
 
     setNotificationPrefError(null);
-    setNotificationPrefSuccess(false);
+    setNotificationPrefSuccess(null);
+
+    if (smsEnabled && !user.phone) {
+      setNotificationPrefError(t('notifications.errPhoneRequiredForSms'));
+      return;
+    }
 
     if (smsEnabled && !smsConsentAccepted) {
       setNotificationPrefError(t('notifications.errConsentRequired'));
@@ -168,12 +177,16 @@ function AccountContent() {
 
     setSavingNotifications(true);
     try {
-      await notificationApi.updateSmsPreference({
+      const updated = await notificationApi.updateSmsPreference({
         smsNotificationsEnabled: smsEnabled,
         consentAccepted: smsEnabled ? smsConsentAccepted : undefined,
+        notificationLocale,
       });
+      setSmsEnabled(updated.smsNotificationsEnabled);
+      setSmsConsentAccepted(Boolean(updated.smsConsentAt));
+      setNotificationLocale(updated.notificationLocale);
       await refreshSession();
-      setNotificationPrefSuccess(true);
+      setNotificationPrefSuccess(t('notifications.prefUpdated'));
     } catch (err) {
       if (err instanceof ApiClientError) {
         setNotificationPrefError(err.message);
@@ -182,6 +195,32 @@ function AccountContent() {
       }
     } finally {
       setSavingNotifications(false);
+    }
+  };
+
+  const handleWithdrawSmsConsent = async () => {
+    if (savingNotifications || withdrawingConsent) return;
+
+    setNotificationPrefError(null);
+    setNotificationPrefSuccess(null);
+    setWithdrawingConsent(true);
+    try {
+      const updated = await notificationApi.updateSmsPreference({
+        smsNotificationsEnabled: false,
+        withdrawConsent: true,
+      });
+      setSmsEnabled(updated.smsNotificationsEnabled);
+      setSmsConsentAccepted(false);
+      await refreshSession();
+      setNotificationPrefSuccess(t('notifications.consentWithdrawn'));
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setNotificationPrefError(err.message);
+      } else {
+        setNotificationPrefError(t('states.genericError'));
+      }
+    } finally {
+      setWithdrawingConsent(false);
     }
   };
 
@@ -370,7 +409,7 @@ function AccountContent() {
               role="status"
               className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"
             >
-              {t('notifications.prefUpdated')}
+              {notificationPrefSuccess}
             </div>
           )}
 
@@ -384,7 +423,22 @@ function AccountContent() {
           )}
 
           <form onSubmit={handleNotificationPrefSubmit} className="mt-5 space-y-4">
-            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-sm">
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+              <Select
+                name="notificationLocale"
+                label={t('notifications.languageLabel')}
+                value={notificationLocale}
+                onChange={(e) => setNotificationLocale(e.target.value as Locale)}
+                options={[
+                  { value: 'en', label: t('language.en') },
+                  { value: 'am', label: t('language.am') },
+                  { value: 'or', label: t('language.or') },
+                ]}
+              />
+              <p className="mt-1.5 text-xs text-zinc-600">{t('notifications.languageDesc')}</p>
+            </div>
+
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4 text-sm space-y-2">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-medium text-zinc-700">
                   {t('notifications.registeredPhoneLabel')}:
@@ -393,8 +447,32 @@ function AccountContent() {
                   {user.phone || t('notifications.noPhoneSet')}
                 </span>
               </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-zinc-700">
+                  {t('notifications.smsStatusLabel')}:
+                </span>
+                <span
+                  className={`font-semibold ${
+                    user.smsNotificationsEnabled ? 'text-emerald-700' : 'text-zinc-600'
+                  }`}
+                >
+                  {user.smsNotificationsEnabled
+                    ? t('notifications.smsStatusEnabled')
+                    : t('notifications.smsStatusDisabled')}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-medium text-zinc-700">
+                  {t('notifications.smsConsentStatusLabel')}:
+                </span>
+                <span className="font-medium text-zinc-900">
+                  {user.smsConsentAt
+                    ? `${t('notifications.smsConsentGranted')} (${new Date(user.smsConsentAt).toLocaleDateString()})`
+                    : t('notifications.smsConsentNotGranted')}
+                </span>
+              </div>
               {!user.phone && (
-                <p className="mt-1.5 text-xs text-amber-700">
+                <p className="pt-1 text-xs text-amber-700">
                   {t('notifications.addPhoneHint')}
                 </p>
               )}
@@ -408,6 +486,7 @@ function AccountContent() {
                   const checked = e.target.checked;
                   setSmsEnabled(checked);
                   if (!checked) {
+                    setSmsConsentAccepted(false);
                     setNotificationPrefError(null);
                   }
                 }}
@@ -442,8 +521,27 @@ function AccountContent() {
               </label>
             )}
 
-            <div className="flex justify-end">
-              <Button type="submit" isLoading={savingNotifications} disabled={savingNotifications}>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              {(user.smsConsentAt || user.smsNotificationsEnabled) ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  isLoading={withdrawingConsent}
+                  disabled={savingNotifications || withdrawingConsent}
+                  onClick={() => void handleWithdrawSmsConsent()}
+                >
+                  {withdrawingConsent
+                    ? t('notifications.withdrawingConsent')
+                    : t('notifications.withdrawConsentBtn')}
+                </Button>
+              ) : (
+                <span />
+              )}
+              <Button
+                type="submit"
+                isLoading={savingNotifications}
+                disabled={savingNotifications || withdrawingConsent}
+              >
                 {savingNotifications ? t('notifications.savingPref') : t('notifications.savePrefBtn')}
               </Button>
             </div>

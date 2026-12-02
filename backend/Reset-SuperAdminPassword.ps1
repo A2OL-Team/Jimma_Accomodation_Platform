@@ -148,21 +148,17 @@ let prisma = null;
         console.log('DB_UPDATE_SUCCEEDED');
 
     } catch (error) {
-    console.error('PASSWORD_UPDATE_FAILURE');
-    console.error('ERROR_NAME:', error?.name || 'Unknown');
-    console.error('ERROR_MESSAGE:', error?.message || String(error));
-
-    if (error?.code) {
-        console.error('ERROR_CODE:', error.code);
+    // Sanitize error output: provide generic categories without exposing secrets
+    if (error?.message?.includes('DATABASE_URL')) {
+        console.error('DATABASE_CONNECTION_FAILURE');
+    } else if (error?.message?.includes('ADMIN_NOT_FOUND')) {
+        console.error('ADMIN_NOT_FOUND');
+    } else if (error?.message?.includes('ROLE_MISMATCH')) {
+        console.error('ROLE_MISMATCH');
+    } else {
+        console.error('PASSWORD_UPDATE_FAILURE');
     }
-
-    if (error?.meta) {
-        console.error('ERROR_META:', JSON.stringify(error.meta));
-    }
-
-    console.error(error?.stack || '');
     process.exitCode = 1;
-
     } finally {
         if (prisma) {
             try {

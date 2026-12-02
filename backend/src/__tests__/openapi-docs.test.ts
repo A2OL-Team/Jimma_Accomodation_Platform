@@ -8,7 +8,7 @@ describe('Stage 25 Task 6: OpenAPI / Swagger Documentation', () => {
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toContain('application/json');
     expect(res.body.openapi).toBe('3.0.3');
-    expect(res.body.info?.title).toContain('Jimma Accommodation Reservation Platform');
+    expect(res.body.info?.title).toContain('YOOYA');
     expect(res.body.paths).toBeDefined();
   });
 

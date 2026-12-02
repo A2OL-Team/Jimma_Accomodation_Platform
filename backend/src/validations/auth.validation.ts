@@ -114,6 +114,12 @@ export const updateManagerSchema = z
   })
   .strict();
 
+export const googleAuthSchema = z
+  .object({
+    idToken: z.string().trim().min(1, 'Google ID token is required'),
+  })
+  .strict();
+
 export const listAdminUsersQuerySchema = z.object({
   role: z.nativeEnum(UserRole).optional(),
   hotelId: z.coerce.number().int().positive().optional(),
@@ -123,6 +129,7 @@ export const listAdminUsersQuerySchema = z.object({
 });
 
 export type LoginInput = z.infer<typeof loginSchema>;
+export type GoogleAuthInput = z.infer<typeof googleAuthSchema>;
 export type RegisterGuestInput = z.infer<typeof registerGuestSchema>;
 export type CreateManagerInput = z.infer<typeof createManagerSchema>;
 export type CreateStaffInput = z.infer<typeof createStaffSchema>;

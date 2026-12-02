@@ -178,9 +178,13 @@ function LookupContent() {
                 </dd>
               </div>
               <div>
-                <dt className="text-xs text-zinc-500">{t('booking.totalLabel')}</dt>
-                <dd className="font-bold text-zinc-900">
-                  {formatCurrency(reservation.totalAmount, reservation.currency)}
+                <dt className="text-xs text-zinc-500">{t('booking.amountGuestPays')}</dt>
+                <dd className="font-bold text-emerald-900">
+                  {formatCurrency(reservation.accommodationSubtotal, reservation.currency)}
+                </dd>
+                <dd className="text-xs text-zinc-500">
+                  {t('booking.platformFee')}: {formatCurrency(reservation.platformFeeAmount, reservation.currency)} •{' '}
+                  {t('booking.totalLabel')}: {formatCurrency(reservation.totalAmount, reservation.currency)}
                 </dd>
               </div>
               <div>
@@ -276,6 +280,9 @@ function LookupContent() {
               hotelName={reservation.hotel?.name}
               hotelContactPhone={reservation.hotel?.contactPhone}
               hotelContactEmail={reservation.hotel?.contactEmail}
+              paymentAccounts={reservation.hotel?.paymentAccounts ?? []}
+              accommodationSubtotal={reservation.accommodationSubtotal}
+              platformFeeAmount={reservation.platformFeeAmount}
               totalAmount={reservation.totalAmount}
               currency={reservation.currency}
               onSubmitted={() => {

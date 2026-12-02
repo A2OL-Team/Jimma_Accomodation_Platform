@@ -6,6 +6,7 @@ import { ApiClientError } from '@/lib/api-client';
 import { publicApi } from '@/services/public-api';
 import { formatCurrency } from '@/lib/hotel-utils';
 import type { PaymentMethod, SubmitPaymentProofResponse } from '@/types/payment';
+import type { PublicHotelPaymentAccount } from '@/types/reservation';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
@@ -13,12 +14,23 @@ import { Select } from '@/components/ui/Select';
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
+function isAccountComplete(account: PublicHotelPaymentAccount): boolean {
+  if (!account.accountName?.trim() || !account.accountNumber?.trim()) {
+    return false;
+  }
+  if (account.provider === 'BANK_TRANSFER' && !account.bankName?.trim()) {
+    return false;
+  }
+  return true;
+}
+
 export interface PaymentProofFormProps {
   initialBookingRef?: string;
   initialContact?: string;
   hotelName?: string;
   hotelContactPhone?: string | null;
   hotelContactEmail?: string | null;
+  paymentAccounts?: PublicHotelPaymentAccount[];
   totalAmount?: string | number;
   accommodationSubtotal?: string | number;
   platformFeeAmount?: string | number;
@@ -32,6 +44,7 @@ export function PaymentProofForm({
   hotelName,
   hotelContactPhone,
   hotelContactEmail,
+  paymentAccounts,
   totalAmount,
   accommodationSubtotal,
   platformFeeAmount,
@@ -39,9 +52,19 @@ export function PaymentProofForm({
   onSubmitted,
 }: PaymentProofFormProps) {
   const { t } = useLocale();
+  const hasExplicitAccountsProp = paymentAccounts !== undefined;
+  const validAccounts = (paymentAccounts ?? []).filter(isAccountComplete);
+  const configuredProviders = Array.from(new Set(validAccounts.map((a) => a.provider)));
+
   const [bookingRef, setBookingRef] = useState(initialBookingRef);
   const [contact, setContact] = useState(initialContact);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('TELEBIRR');
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>(
+    () => (configuredProviders[0] as PaymentMethod | undefined) ?? 'TELEBIRR'
+  );
+  const [selectedAccountId, setSelectedAccountId] = useState<string>(
+    () => (validAccounts[0]?.id ? String(validAccounts[0].id) : '')
+  );
+  const [copiedAccountId, setCopiedAccountId] = useState<number | null>(null);
   const [referenceNumber, setReferenceNumber] = useState('');
   const [receipt, setReceipt] = useState<File | null>(null);
 
@@ -50,13 +73,56 @@ export function PaymentProofForm({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedResult, setSubmittedResult] = useState<SubmitPaymentProofResponse | null>(null);
 
-  const methodOptions = [
+  const allMethodOptions: Array<{ value: PaymentMethod; label: string }> = [
     { value: 'TELEBIRR', label: t('payment.methodTelebirr') },
     { value: 'CBE_BIRR', label: t('payment.methodCbeBirr') },
     { value: 'BANK_TRANSFER', label: t('payment.methodBankTransfer') },
     { value: 'CASH', label: t('payment.methodCash') },
     { value: 'OTHER', label: t('payment.methodOther') },
   ];
+
+  const methodOptions = hasExplicitAccountsProp
+    ? allMethodOptions.filter((opt) =>
+        configuredProviders.includes(opt.value as PublicHotelPaymentAccount['provider'])
+      )
+    : allMethodOptions;
+
+  const matchingAccounts = validAccounts.filter((acc) => acc.provider === paymentMethod);
+  const selectedAccount =
+    matchingAccounts.find((acc) => String(acc.id) === selectedAccountId) ??
+    matchingAccounts[0] ??
+    null;
+
+  const isMethodUnavailable = hasExplicitAccountsProp && !selectedAccount;
+
+  const accommodationPayable =
+    accommodationSubtotal !== undefined
+      ? Number(accommodationSubtotal)
+      : totalAmount !== undefined
+        ? Number(totalAmount)
+        : undefined;
+
+  const getMethodLabel = (method: PaymentMethod) =>
+    allMethodOptions.find((m) => m.value === method)?.label ?? method;
+
+  const handleMethodChange = (nextMethod: PaymentMethod) => {
+    setPaymentMethod(nextMethod);
+    setCopiedAccountId(null);
+    const firstMatch = validAccounts.find((acc) => acc.provider === nextMethod);
+    setSelectedAccountId(firstMatch ? String(firstMatch.id) : '');
+  };
+
+  const handleCopyAccountNumber = async (account: PublicHotelPaymentAccount) => {
+    try {
+      await navigator.clipboard?.writeText(account.accountNumber);
+      setCopiedAccountId(account.id);
+      setTimeout(() => {
+        setCopiedAccountId((prev) => (prev === account.id ? null : prev));
+      }, 2000);
+    } catch {
+      // Clipboard API may be unavailable in restricted contexts
+    }
+  };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0] || null;
@@ -81,6 +147,15 @@ export function PaymentProofForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting || submittedResult) return;
+
+    if (isMethodUnavailable) {
+      setSubmitError(
+        validAccounts.length === 0
+          ? t('payment.noMethodsConfigured')
+          : t('payment.methodUnavailableDesc')
+      );
+      return;
+    }
 
     const errors: Record<string, string> = {};
     if (!bookingRef.trim() || bookingRef.trim().length < 5) {
@@ -107,6 +182,7 @@ export function PaymentProofForm({
         bookingRef,
         contact,
         paymentMethod,
+        paymentAccountId: selectedAccount?.id,
         referenceNumber,
         receipt,
       });
@@ -147,28 +223,25 @@ export function PaymentProofForm({
       <div className="rounded-2xl border border-zinc-200 bg-zinc-50 p-5">
         <h3 className="text-base font-semibold text-zinc-900">{t('payment.instructionsTitle')}</h3>
         {accommodationSubtotal !== undefined && platformFeeAmount !== undefined ? (
-          <div className="mt-2 space-y-2 text-sm text-emerald-800">
-            <div className="flex justify-between">
-              <span>{t('booking.accommodationAmount')}</span>
-              <span>{formatCurrency(Number(accommodationSubtotal), currency)}</span>
+          <div className="mt-3 space-y-2 rounded-xl border border-emerald-200 bg-white p-4 text-sm">
+            <div className="flex items-center justify-between font-bold text-emerald-900">
+              <span>{t('booking.amountGuestPays')}</span>
+              <span className="text-base">{formatCurrency(Number(accommodationSubtotal), currency)}</span>
             </div>
-            <div className="flex justify-between">
-              <span>{t('booking.platformFee')}</span>
+            <div className="flex items-center justify-between text-zinc-600">
+              <span>{t('payment.platformFeeSeparateNote')}</span>
               <span>{formatCurrency(Number(platformFeeAmount), currency)}</span>
             </div>
-            <div className="flex justify-between border-t pt-2 font-bold">
+            <div className="flex items-center justify-between border-t border-zinc-100 pt-2 font-semibold text-zinc-800">
               <span>{t('booking.totalLabel')}</span>
               <span>{formatCurrency(Number(accommodationSubtotal) + Number(platformFeeAmount), currency)}</span>
             </div>
-            <p className="text-xs text-emerald-700">
-              {t('booking.amountGuestPays')}: {formatCurrency(Number(accommodationSubtotal), currency)}
-            </p>
           </div>
-        ) : (
+        ) : totalAmount !== undefined ? (
           <p className="mt-2 text-sm font-semibold text-emerald-800">
-            {t('booking.totalLabel')}: {formatCurrency(totalAmount ?? 0, currency)}
+            {t('booking.totalLabel')}: {formatCurrency(totalAmount, currency)}
           </p>
-        )}
+        ) : null}
         <ul className="mt-3 space-y-2 text-sm text-zinc-700">
           <li>{t('payment.instruction1')}</li>
           <li>
@@ -220,9 +293,14 @@ export function PaymentProofForm({
           <Select
             name="paymentMethod"
             label={t('payment.method')}
-            options={methodOptions}
-            value={paymentMethod}
-            onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
+            options={
+              methodOptions.length > 0
+                ? methodOptions
+                : [{ value: '', label: t('payment.methodUnavailableTitle') }]
+            }
+            value={methodOptions.length > 0 ? paymentMethod : ''}
+            onChange={(e) => handleMethodChange(e.target.value as PaymentMethod)}
+            disabled={methodOptions.length === 0}
           />
           <Input
             name="referenceNumber"
@@ -234,6 +312,120 @@ export function PaymentProofForm({
             required
           />
         </div>
+
+        {/* Dynamic Hotel Payment Account Details Card */}
+        {hasExplicitAccountsProp && (
+          selectedAccount ? (
+            <div
+              data-testid="payment-account-card"
+              className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 text-sm"
+            >
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-emerald-200/80 pb-2.5">
+                <h4 className="font-semibold text-emerald-950">
+                  {t('payment.accountDetailsTitle')}
+                </h4>
+                <span className="rounded-full bg-emerald-700 px-2.5 py-0.5 text-xs font-semibold text-white">
+                  {getMethodLabel(paymentMethod)}
+                </span>
+              </div>
+
+              {matchingAccounts.length > 1 && (
+                <div className="mt-3">
+                  <Select
+                    name="paymentAccountId"
+                    label={t('payment.selectAccountLabel')}
+                    value={String(selectedAccount.id)}
+                    onChange={(e) => {
+                      setSelectedAccountId(e.target.value);
+                      setCopiedAccountId(null);
+                    }}
+                    options={matchingAccounts.map((acc) => ({
+                      value: String(acc.id),
+                      label: `${acc.bankName ? `${acc.bankName} — ` : ''}${acc.accountName} (${acc.accountNumber})`,
+                    }))}
+                  />
+                </div>
+              )}
+
+              <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                {selectedAccount.provider === 'BANK_TRANSFER' && selectedAccount.bankName && (
+                  <div>
+                    <dt className="text-xs font-medium text-emerald-800">
+                      {t('payment.bankNameLabel')}
+                    </dt>
+                    <dd className="mt-0.5 font-semibold text-zinc-900">
+                      {selectedAccount.bankName}
+                    </dd>
+                  </div>
+                )}
+
+                <div>
+                  <dt className="text-xs font-medium text-emerald-800">
+                    {t('payment.accountHolderLabel')}
+                  </dt>
+                  <dd className="mt-0.5 font-semibold text-zinc-900">
+                    {selectedAccount.accountName}
+                  </dd>
+                </div>
+
+                <div className="sm:col-span-2">
+                  <dt className="text-xs font-medium text-emerald-800">
+                    {selectedAccount.provider === 'TELEBIRR'
+                      ? t('payment.telebirrNumberLabel')
+                      : selectedAccount.provider === 'CBE_BIRR'
+                        ? t('payment.cbeBirrAccountLabel')
+                        : t('payment.accountNumberLabel')}
+                  </dt>
+                  <dd className="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-white px-3 py-2">
+                    <span className="font-mono text-base font-bold tracking-wide text-zinc-900">
+                      {selectedAccount.accountNumber}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void handleCopyAccountNumber(selectedAccount)}
+                    >
+                      {copiedAccountId === selectedAccount.id
+                        ? t('payment.copiedAccount')
+                        : t('payment.copyAccountBtn')}
+                    </Button>
+                  </dd>
+                </div>
+              </dl>
+
+              {accommodationPayable !== undefined && (
+                <p className="mt-3 rounded-lg bg-white/90 px-3 py-2 text-xs font-medium text-emerald-950">
+                  {t('payment.transferAmountPrompt')}{' '}
+                  <span className="font-bold text-emerald-800">
+                    {formatCurrency(accommodationPayable, currency)}
+                  </span>
+                </p>
+              )}
+            </div>
+          ) : (
+            <div
+              role="alert"
+              data-testid="payment-account-unavailable"
+              className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950"
+            >
+              <p className="font-semibold">{t('payment.methodUnavailableTitle')}</p>
+              <p className="mt-1 text-xs leading-relaxed">
+                {validAccounts.length === 0
+                  ? t('payment.noMethodsConfigured')
+                  : t('payment.methodUnavailableDesc')}
+              </p>
+              {(hotelContactPhone || hotelContactEmail) && (
+                <p className="mt-2 text-xs font-medium">
+                  {hotelName ? `${hotelName}: ` : ''}
+                  {hotelContactPhone || ''}
+                  {hotelContactPhone && hotelContactEmail ? ' • ' : ''}
+                  {hotelContactEmail || ''}
+                </p>
+              )}
+            </div>
+          )
+        )}
 
         <div className="flex flex-col gap-1.5">
           <label htmlFor="receipt-upload" className="text-sm font-medium text-zinc-800">
@@ -254,7 +446,12 @@ export function PaymentProofForm({
           )}
         </div>
 
-        <Button type="submit" isLoading={isSubmitting} disabled={isSubmitting} className="w-full sm:w-auto">
+        <Button
+          type="submit"
+          isLoading={isSubmitting}
+          disabled={isSubmitting || isMethodUnavailable}
+          className="w-full sm:w-auto"
+        >
           {isSubmitting ? t('payment.submittingProof') : t('payment.submitProof')}
         </Button>
       </form>

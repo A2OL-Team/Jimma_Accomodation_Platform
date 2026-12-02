@@ -97,6 +97,10 @@ export const envSchema = z
       .enum(['true', 'false'])
       .default('false')
       .transform((v) => v === 'true'),
+    GOOGLE_CLIENT_ID: z
+      .string()
+      .trim()
+      .optional(),
   })
   .transform((data) => {
     // In development or test, allow local-only defaults if not explicitly set
@@ -242,6 +246,7 @@ export const parseEnv = () => {
     SMSHUB_WEBHOOK_SECRET?: string;
     TRUST_PROXY: number;
     ENABLE_API_DOCS: boolean;
+    GOOGLE_CLIENT_ID?: string;
   };
 };
 

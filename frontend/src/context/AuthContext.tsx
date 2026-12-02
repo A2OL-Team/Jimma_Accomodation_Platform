@@ -28,6 +28,7 @@ export interface AuthContextValue {
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (input: LoginRequest) => Promise<AuthUser>;
+  googleLogin: (idToken: string) => Promise<AuthUser>;
   register: (input: RegisterGuestRequest) => Promise<AuthUser>;
   refreshSession: () => Promise<AuthUser | null>;
   logout: () => Promise<void>;
@@ -42,7 +43,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState<boolean>(true);
 
   const refreshSession = useCallback(async (): Promise<AuthUser | null> => {
-    setIsLoading(true);
     try {
       const currentUser = await apiClient.get<AuthUser>('/auth/me');
       setUser(currentUser);
@@ -50,8 +50,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       setUser(null);
       return null;
-    } finally {
-      setIsLoading(false);
     }
   }, []);
 
@@ -82,6 +80,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const login = useCallback(async (input: LoginRequest): Promise<AuthUser> => {
     const res = await apiClient.post<AuthSessionResponse>('/auth/login', input);
+    setUser(res.user);
+    return res.user;
+  }, []);
+
+  const googleLogin = useCallback(async (idToken: string): Promise<AuthUser> => {
+    const res = await apiClient.post<AuthSessionResponse>('/auth/google', { idToken });
     setUser(res.user);
     return res.user;
   }, []);
@@ -127,13 +131,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isLoading,
       isAuthenticated: Boolean(user),
       login,
+      googleLogin,
       register,
       refreshSession,
       logout,
       updateProfile,
       changePassword,
     }),
-    [user, isLoading, login, register, refreshSession, logout, updateProfile, changePassword]
+    [
+      user,
+      isLoading,
+      login,
+      googleLogin,
+      register,
+      refreshSession,
+      logout,
+      updateProfile,
+      changePassword,
+    ]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

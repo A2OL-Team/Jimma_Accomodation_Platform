@@ -10,6 +10,8 @@ import { ApiClientError } from '@/lib/api-client';
 import { getDefaultRouteForUser } from '@/lib/permissions';
 import { PublicHeader } from '@/components/layout/PublicHeader';
 import { PublicFooter } from '@/components/layout/PublicFooter';
+import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
+import { BrandLogo } from '@/components/ui/BrandLogo';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { LoadingSpinner } from '@/components/ui/LoadingSpinner';
@@ -91,8 +93,8 @@ function LoginContent() {
   return (
     <div className="w-full max-w-md">
       <div className="rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
-        <div className="mb-2 inline-flex items-center gap-2 rounded-full bg-emerald-50 px-3 py-1 text-xs font-semibold text-forest-green">
-          {t('app.name')}
+        <div className="mb-3">
+          <BrandLogo className="h-9 w-auto rounded-md object-contain" priority alt={t('app.name')} />
         </div>
         <h1 className="text-2xl font-bold tracking-tight text-zinc-900">{t('auth.loginTitle')}</h1>
         <p className="mt-1.5 text-sm text-zinc-600">{t('auth.loginSubtitle')}</p>
@@ -147,17 +149,47 @@ function LoginContent() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               error={fieldErrors.password}
-              className="pr-16"
+              className="pr-12"
               required
             />
             <button
               type="button"
               onClick={() => setShowPassword((prev) => !prev)}
-              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              aria-label={showPassword ? t('auth.hidePassword') : t('auth.showPassword')}
               aria-pressed={showPassword}
-              className="absolute right-2.5 top-[34px] rounded px-2 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
+              className="absolute right-2.5 top-[33px] inline-flex cursor-pointer items-center justify-center rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus:outline-none focus:ring-2 focus:ring-emerald-600"
             >
-              {showPassword ? 'Hide' : 'Show'}
+              {showPassword ? (
+                <svg
+                  className="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.747 10.747 0 0 1-1.444 2.49" />
+                  <path d="M14.084 14.158a3 3 0 0 1-4.242-4.242" />
+                  <path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143" />
+                  <path d="m2 2 20 20" />
+                </svg>
+              ) : (
+                <svg
+                  className="h-4 w-4"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth={2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              )}
             </button>
           </div>
 
@@ -165,6 +197,15 @@ function LoginContent() {
             {submitting ? t('auth.loggingIn') : t('auth.loginBtn')}
           </Button>
         </form>
+
+        <GoogleSignInButton
+          disabled={submitting}
+          onSuccess={(loggedInUser) => {
+            setSubmitError(null);
+            router.replace(safeRedirect || getDefaultRouteForUser(loggedInUser));
+          }}
+          onError={(msg) => setSubmitError(msg)}
+        />
 
         <p className="mt-6 text-center text-sm text-zinc-600">
           {t('auth.noAccountPrompt')}{' '}

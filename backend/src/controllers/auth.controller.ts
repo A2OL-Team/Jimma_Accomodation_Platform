@@ -6,6 +6,7 @@ import { ApiResponse } from '../utils/api-response';
 import {
   loginSchema,
   registerGuestSchema,
+  googleAuthSchema,
   updateProfileSchema,
   changePasswordSchema,
 } from '../validations/auth.validation';
@@ -80,6 +81,23 @@ export class AuthController {
         { user, accessToken: tokens.accessToken },
         'Guest registration successful',
         201
+      );
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  static async googleAuth(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const validated = googleAuthSchema.parse(req.body);
+      const { user, tokens } = await AuthService.googleAuth(validated.idToken);
+
+      TokenUtil.setAuthCookies(res, tokens.accessToken, tokens.refreshToken);
+
+      ApiResponse.success(
+        res,
+        { user, accessToken: tokens.accessToken },
+        'Google authentication successful'
       );
     } catch (error) {
       next(error);

@@ -10,6 +10,7 @@ import ManualReservationPage from '@/app/hotel/reservations/manual/page';
 import HotelPaymentsPage from '@/app/hotel/payments/page';
 import HotelInventoryPage from '@/app/hotel/inventory/page';
 import HotelStaffPage from '@/app/hotel/staff/page';
+import HotelSettingsPage from '@/app/hotel/settings/page';
 import HotelDetailsPage from '@/app/hotels/[hotelId]/page';
 import { apiClient, ApiClientError } from '@/lib/api-client';
 import { hotelApi } from '@/services/hotel-api';
@@ -435,5 +436,122 @@ describe('Hotel Manager and Hotel Staff Portal', () => {
     ).toBeTruthy();
     const proceedBtn = screen.getByRole('button', { name: 'Continue to Reservation' }) as HTMLButtonElement;
     expect(proceedBtn.disabled).toBe(true);
+  });
+
+  it('renders styled hotel image upload button, validates file type, shows filename, and uploads', async () => {
+    currentPathname = '/hotel/settings';
+    vi.mocked(apiClient.get).mockResolvedValueOnce(managerUser);
+    vi.spyOn(hotelApi, 'getHotelProfile').mockResolvedValue({
+      id: 7,
+      uuid: 'h-7',
+      name: 'Hotel Seven',
+      slug: 'hotel-seven',
+      city: 'Jimma',
+      subCity: null,
+      woreda: null,
+      latitude: null,
+      longitude: null,
+      starRating: 4,
+      contactPhone: null,
+      contactEmail: null,
+      isActive: true,
+      isApproved: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      translations: [],
+      images: [],
+    });
+    vi.spyOn(hotelApi, 'listPaymentAccounts').mockResolvedValue([]);
+    const uploadSpy = vi.spyOn(hotelApi, 'uploadHotelImage').mockResolvedValue({} as never);
+
+    renderWithProviders(<HotelSettingsPage />);
+
+    expect(await screen.findByText('Choose Image')).toBeTruthy();
+    expect(screen.getByText('No image selected')).toBeTruthy();
+
+    const fileInput = document.getElementById('hotel-image-upload') as HTMLInputElement;
+    expect(fileInput).toBeTruthy();
+
+    // Invalid file type rejected cleanly
+    const invalidFile = new File(['hello'], 'doc.txt', { type: 'text/plain' });
+    fireEvent.change(fileInput, { target: { files: [invalidFile] } });
+    expect(await screen.findByText('Please upload a JPG, PNG, or WebP image.')).toBeTruthy();
+    expect(uploadSpy).not.toHaveBeenCalled();
+
+    // Valid JPEG file accepted, filename displayed, and uploaded
+    const validFile = new File(['fake-jpeg'], 'hotel-front.jpg', { type: 'image/jpeg' });
+    fireEvent.change(fileInput, { target: { files: [validFile] } });
+
+    expect(screen.getByText('hotel-front.jpg')).toBeTruthy();
+    await waitFor(() => expect(uploadSpy).toHaveBeenCalledWith(7, validFile));
+  });
+
+  it('validates and creates Bank Transfer payment account details in HotelSettingsPage', async () => {
+    currentPathname = '/hotel/settings';
+    vi.mocked(apiClient.get).mockResolvedValueOnce(managerUser);
+    vi.spyOn(hotelApi, 'getHotelProfile').mockResolvedValue({
+      id: 7,
+      uuid: 'h-7',
+      name: 'Hotel Seven',
+      slug: 'hotel-seven',
+      city: 'Jimma',
+      subCity: null,
+      woreda: null,
+      latitude: null,
+      longitude: null,
+      starRating: 4,
+      contactPhone: null,
+      contactEmail: null,
+      isActive: true,
+      isApproved: true,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      translations: [],
+      images: [],
+    });
+    vi.spyOn(hotelApi, 'listPaymentAccounts').mockResolvedValue([]);
+    const createAccountSpy = vi
+      .spyOn(hotelApi, 'createPaymentAccount')
+      .mockResolvedValue({
+        id: 21,
+        hotelId: 7,
+        provider: 'BANK_TRANSFER',
+        accountName: 'Hotel Seven PLC',
+        accountNumber: '100088997766',
+        bankName: 'Commercial Bank of Ethiopia',
+        isActive: true,
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-01T00:00:00.000Z',
+      });
+
+    renderWithProviders(<HotelSettingsPage />);
+
+    expect(
+      await screen.findByText(/No payment accounts configured yet/i)
+    ).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Provider'), {
+      target: { value: 'BANK_TRANSFER' },
+    });
+    fireEvent.change(screen.getByLabelText('Account Name'), {
+      target: { value: 'Hotel Seven PLC' },
+    });
+    fireEvent.change(screen.getByLabelText('Bank Account Number'), {
+      target: { value: '100088997766' },
+    });
+    fireEvent.change(screen.getByLabelText('Bank Name'), {
+      target: { value: 'Commercial Bank of Ethiopia' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Add Payment Account' }));
+
+    await waitFor(() =>
+      expect(createAccountSpy).toHaveBeenCalledWith(7, {
+        provider: 'BANK_TRANSFER',
+        accountName: 'Hotel Seven PLC',
+        accountNumber: '100088997766',
+        bankName: 'Commercial Bank of Ethiopia',
+        isActive: true,
+      })
+    );
   });
 });
